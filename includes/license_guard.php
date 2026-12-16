@@ -132,7 +132,10 @@ function license_guard_verify_code(string $code): array
         throw new InvalidArgumentException('تاریخ انقضای لایسنس سالانه نامعتبر است.');
     }
 
-    if (new DateTimeImmutable($claims['issuedAt']) > new DateTimeImmutable('now', new DateTimeZone('UTC'))->modify('+5 minutes')) {
+    $issuedAt = new DateTimeImmutable($claims['issuedAt']);
+    $latestAllowedIssueTime = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    $latestAllowedIssueTime = $latestAllowedIssueTime->modify('+5 minutes');
+    if ($issuedAt > $latestAllowedIssueTime) {
         throw new InvalidArgumentException('تاریخ صدور لایسنس در آینده است.');
     }
 
