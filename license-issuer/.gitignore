@@ -1,0 +1,7 @@
+# Never commit local secrets or issuance data.
+.env
+keys/*.pem
+._*
+licenses.sqlite
+licenses.sqlite-shm
+licenses.sqlite-wal

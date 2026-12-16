@@ -127,6 +127,25 @@ INSERT INTO Config (ConfigName, ConfigValue) VALUES
     exit;
 }
 
+// Offline license storage; Config.ConfigValue is intentionally too small for signed license codes.
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `LicenseActivation` (
+        `ID` TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+        `LicenseCode` MEDIUMTEXT NOT NULL,
+        `LicenseId` CHAR(36) NOT NULL,
+        `CenterID` INT NOT NULL,
+        `CenterName` VARCHAR(255) NOT NULL,
+        `Province` VARCHAR(100) NOT NULL,
+        `LicenseType` VARCHAR(20) NOT NULL,
+        `IssuedAt` DATETIME NOT NULL,
+        `ExpiresAt` DATETIME NULL,
+        `UpdatedAt` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY `uniq_license_id` (`LicenseId`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (\PDOException $e) {
+    error_log('License activation table initialization failed: ' . $e->getMessage());
+}
+
 // Patch: ensure Proctors table has national_id column for this release
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS `Proctors` (

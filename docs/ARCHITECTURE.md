@@ -91,14 +91,8 @@
 │   ├── # --- Configuration ---
 │   ├── getConfig.php
 │   ├── saveConfig.php
-│   ├── updateConfig.php
+│   ├── updateConfig.php           # Offline Ed25519 activation
 │   ├── migrate_config.php
-│   │
-│   ├── # --- License Management ---
-│   ├── getLicenseCache.php
-│   ├── getLicenseToken.php
-│   ├── updateLicenseStatus.php
-│   ├── updateLicenseLastChecked.php
 │   │
 │   ├── # --- Database Operations ---
 │   ├── uploadDatabase.php       # Excel upload processing

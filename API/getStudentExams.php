@@ -64,7 +64,8 @@ function decryptData($encryptedData, $key)
 }
 
 // Database initialization and connection
-require_once 'db_init.php';
+require_once __DIR__ . '/db_init.php';
+$pdo = $GLOBALS['pdo'];
 
 // License guard enforced at the top of this file to prevent bypass attempts
 

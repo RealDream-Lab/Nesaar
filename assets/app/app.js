@@ -306,9 +306,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // امنیت: فقط اگر سرور موفق بود (نه از cache) اجازه نمایش modal تنظیمات اولیه بده
-    if (config.IsInit !== "YES" && !fromCache) {
+    if ((config.IsInit !== "YES" || config.LicenseActivated !== "YES") && !fromCache) {
       showInitModal(config);
-    } else if (config.IsInit !== "YES" && fromCache) {
+    } else if ((config.IsInit !== "YES" || config.LicenseActivated !== "YES") && fromCache) {
       // از cache اومده و سیستم init نشده - این نباید اتفاق بیفته
       // احتمالا cache قدیمی یا دستکاری شده
       Swal.fire({
@@ -329,34 +329,19 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   async function showInitModal(currentConfig) {
-    const defaultSaad =
-      currentConfig && currentConfig.SaadCode
-        ? String(currentConfig.SaadCode).trim()
-        : "";
-    const defaultUniversity =
-      currentConfig && currentConfig.University
-        ? String(currentConfig.University).trim()
-        : "";
     const { value: formValues } = await Swal.fire({
       title: "تنظیمات اولیه",
       html: `
-                <div style="text-align:right; direction:rtl; line-height:2; max-width: 400px; margin: 0 auto;">
-                    <label for="swal-saadcode">کد ساد مرکز:</label><br>
-                    <input
-                        id="swal-saadcode"
-                        class="swal2-input"
-                        value="${escapeHtml(defaultSaad)}"
-                        style="width:100%; max-width: 380px; margin-bottom:10px;"
-                    ><br>
-                    <label for="swal-university">دانشگاه:</label><br>
-                    <input
-                        id="swal-university"
-                        class="swal2-input"
-                        value="${escapeHtml(defaultUniversity)}"
-                        style="width:100%; max-width: 380px;"
-                    >
-                </div>
-            `,
+        <div style="text-align:right;direction:rtl;line-height:2;max-width:480px;margin:0 auto">
+          <p>کد لایسنس را از مدیر سامانه دریافت و اینجا وارد کنید. نام مرکز از اطلاعات امضاشدهٔ کد خوانده می‌شود.</p>
+          <label for="swal-license-code">کد لایسنس</label>
+          <textarea id="swal-license-code" class="swal2-textarea" rows="4" dir="ltr" autocomplete="off" spellcheck="false" style="width:100%;margin:6px 0 14px"></textarea>
+          ${currentConfig?.LicenseNeedsAdminPassword === "YES" ? `
+            <label for="swal-admin-password">رمز مدیریت (حداقل ۱۲ نویسه)</label>
+            <input id="swal-admin-password" class="swal2-input" type="password" autocomplete="new-password" style="width:100%;margin:6px 0">
+          ` : ""}
+        </div>
+      `,
       focusConfirm: false,
       showCancelButton: false,
       confirmButtonText: "ذخیره",
@@ -365,47 +350,21 @@ document.addEventListener("DOMContentLoaded", () => {
       allowOutsideClick: false,
       allowEscapeKey: false,
       preConfirm: () => {
-        const saadRaw = document.getElementById("swal-saadcode").value.trim();
-        const university = document
-          .getElementById("swal-university")
-          .value.trim();
-        if (!saadRaw || !university) {
-          Swal.showValidationMessage("هر دو فیلد باید پر شوند");
+        const LicenseCode = document.getElementById("swal-license-code").value.trim();
+        const payload = { LicenseCode };
+        if (!LicenseCode) {
+          Swal.showValidationMessage("کد لایسنس را وارد کنید");
           return false;
         }
-
-        const digitMap = {
-          "۰": "0",
-          "۱": "1",
-          "۲": "2",
-          "۳": "3",
-          "۴": "4",
-          "۵": "5",
-          "۶": "6",
-          "۷": "7",
-          "۸": "8",
-          "۹": "9",
-          "٠": "0",
-          "١": "1",
-          "٢": "2",
-          "٣": "3",
-          "٤": "4",
-          "٥": "5",
-          "٦": "6",
-          "٧": "7",
-          "٨": "8",
-          "٩": "9",
-        };
-        let normalized = "";
-        for (let ch of saadRaw) {
-          normalized += digitMap[ch] !== undefined ? digitMap[ch] : ch;
+        if (currentConfig?.LicenseNeedsAdminPassword === "YES") {
+          const AdminPassword = document.getElementById("swal-admin-password").value;
+          if (AdminPassword.length < 12) {
+            Swal.showValidationMessage("رمز مدیریت باید حداقل ۱۲ نویسه داشته باشد");
+            return false;
+          }
+          payload.AdminPassword = AdminPassword;
         }
-        normalized = normalized.replace(/\s+/g, "");
-        if (!/^\d{4}$/.test(normalized)) {
-          Swal.showValidationMessage("کد ساد باید دقیقاً ۴ رقم (۰-۹) باشد");
-          return false;
-        }
-        return { SaadCode: normalized, University: university };
+        return payload;
       },
       customClass: {
         popup: "swal2-rtl swal2-glass",
@@ -438,58 +397,23 @@ document.addEventListener("DOMContentLoaded", () => {
         Swal.close();
 
         if (result.success) {
-          Swal.fire({
+          await Swal.fire({
             icon: "success",
-            title: "ذخیره شد",
-            html: `<div style="text-align:right;">${escapeHtml(
-              result.message || "تنظیمات آپدیت شد.",
-            )}</div>`,
-            confirmButtonText: "باشه",
-            customClass: {
-              popup: "swal2-rtl swal2-glass",
-            },
+            title: "لایسنس فعال شد",
+            html: `<div style="text-align:right;line-height:2">${escapeHtml(result.centerName || "")}${result.centerId ? ` (${escapeHtml(String(result.centerId))})` : ""}<br>${escapeHtml(result.message || "")}${result.adminUsername && !result.preservedCredentials ? `<br>نام کاربری مدیریت: <b dir="ltr">${escapeHtml(result.adminUsername)}</b>` : ""}</div>`,
+            confirmButtonText: "ادامه",
+            customClass: { popup: "swal2-rtl swal2-glass" },
           });
-
-          const loadResult = await loadConfig();
-          if (loadResult.config) {
-            appConfig = loadResult.config;
-            const footerText = document.getElementById("footerText");
-            if (footerText) {
-              footerText.textContent = loadResult.config.University
-                ? `نسار - ${loadResult.config.University}`
-                : "نسار";
-            }
-          }
+          window.location.reload();
         } else {
-          if (result.alreadyRegistered) {
-            Swal.fire({
-              icon: "error",
-              title: "کد ساد تکراری",
-              html: `<div style="text-align:right;line-height:2">${escapeHtml(
-                result.error || "این کد ساد قبلاً ثبت شده است.",
-              )}</div>`,
-              confirmButtonText: "تلاش مجدد",
-              customClass: {
-                popup: "swal2-rtl swal2-glass",
-              },
-            }).then(() => {
-              loadConfig()
-                .then((result) => {
-                  if (result.config) showInitModal(result.config);
-                  else showInitModal(currentConfig || {});
-                })
-                .catch(() => showInitModal(currentConfig || {}));
-            });
-          } else {
-            throw new Error(result.error || "خطا در آپدیت");
-          }
+          throw new Error(result.error || "فعال‌سازی لایسنس ناموفق بود");
         }
       } catch (error) {
         Swal.close();
         Swal.fire({
           icon: "error",
           title: "خطا",
-          text: " ارتباط با سرور لایسنس برقرار نشد. چند دقیقه دیگر دوباره تلاش کنید.",
+          text: error.message || "فعال‌سازی لایسنس انجام نشد. کد واردشده را بررسی کنید.",
           confirmButtonText: "باشه",
           customClass: {
             popup: "swal2-rtl swal2-glass",
@@ -818,14 +742,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function fetchExamPayload(studentId, nationalId) {
-    const licenseCheck = await checkLicense();
-    if (!licenseCheck.valid) {
-      showLicenseExpiredAlert(licenseCheck.message);
-      const licenseError = new Error("license_expired");
-      licenseError.isLicenseError = true;
-      throw licenseError;
-    }
-
     const credentials = { student_id: studentId, national_id: nationalId };
     const encryptedData = encryptData(credentials);
 
@@ -854,256 +770,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (!Array.isArray(payload)) throw new Error("Invalid response format");
     return payload;
-  }
-
-  async function checkLicense() {
-    const GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
-    const TRIAL_CACHE_MS = 15 * 60 * 1000;
-    const PERMANENT_CACHE_MS = 24 * 60 * 60 * 1000;
-
-    let licenseCache = {};
-    try {
-      const cacheResponse = await guardedFetch("API/getLicenseCache.php", {
-        cache: "no-store",
-      });
-      if (cacheResponse.ok) {
-        const cacheData = await cacheResponse.json();
-        licenseCache = cacheData.cache || {};
-      }
-    } catch (cacheError) {
-      console.warn("[License] ⚠ Unable to read license cache:", cacheError);
-    }
-
-    try {
-      const nowMs = Date.now();
-      const lastCheckedRaw = licenseCache?.lastChecked || "";
-      const lastSuccessCheck = licenseCache?.lastSuccessCheck || "";
-      const lastStatus = licenseCache?.lastStatus || "";
-      const lastType = licenseCache?.currentType || "";
-
-      if (lastStatus === "valid" && lastCheckedRaw) {
-        const lastCheckedDate = new Date(lastCheckedRaw);
-        if (!Number.isNaN(lastCheckedDate.getTime())) {
-          const cacheWindow =
-            lastType === "permanent" ? PERMANENT_CACHE_MS : TRIAL_CACHE_MS;
-          if (nowMs - lastCheckedDate.getTime() < cacheWindow) {
-            console.log("[License] ✓ Using cached status");
-            return {
-              valid: true,
-              message: "لایسنس اخیراً بررسی شده است",
-              skipCheck: true,
-              licenseType: lastType || "unknown",
-            };
-          }
-        }
-      }
-
-      const tokenResponse = await guardedFetch("API/getLicenseToken.php", {
-        cache: "no-store",
-      });
-      if (!tokenResponse.ok) {
-        console.warn("[License] ⚠ Could not fetch license token");
-        return await handleLicenseServerError(
-          lastSuccessCheck,
-          GRACE_PERIOD_MS,
-          "عدم دسترسی به توکن لایسنس",
-        );
-      }
-
-      const tokenData = await tokenResponse.json();
-      if (tokenData.error || !tokenData.LicenseToken) {
-        console.warn("[License] ⚠ License token not found");
-        return await handleLicenseServerError(
-          lastSuccessCheck,
-          GRACE_PERIOD_MS,
-          "توکن لایسنس یافت نشد",
-        );
-      }
-
-      const licenseToken = tokenData.LicenseToken;
-      const webhookUrl = "https://wfa.pnubijar.ac.ir/webhook/LC";
-      let webhookResponse;
-
-      try {
-        webhookResponse = await fetch(
-          `${webhookUrl}?LicenseToken=${encodeURIComponent(licenseToken)}`,
-          {
-            method: "GET",
-            headers: { Accept: "application/json" },
-            cache: "no-store",
-            signal: AbortSignal.timeout(5000),
-          },
-        );
-      } catch (fetchError) {
-        console.warn("[License] ⚠ Webhook request failed:", fetchError.message);
-        return await handleLicenseServerError(
-          lastSuccessCheck,
-          GRACE_PERIOD_MS,
-          "عدم دسترسی به سرور لایسنس",
-        );
-      }
-
-      if (!webhookResponse.ok) {
-        console.warn(
-          "[License] ⚠ Webhook returned error:",
-          webhookResponse.status,
-        );
-        return await handleLicenseServerError(
-          lastSuccessCheck,
-          GRACE_PERIOD_MS,
-          "سرور لایسنس پاسخ نداد",
-        );
-      }
-
-      const licenseData = await webhookResponse.json();
-      if (!licenseData || typeof licenseData !== "object") {
-        console.warn("[License] ⚠ Invalid license response");
-        return await handleLicenseServerError(
-          lastSuccessCheck,
-          GRACE_PERIOD_MS,
-          "پاسخ نامعتبر از سرور لایسنس",
-        );
-      }
-
-      const licenceType = licenseData.LicenceType || "";
-      const exp = licenseData.Exp || "";
-
-      if (licenceType === "Licenced") {
-        await updateLicenseLastChecked();
-        await updateLicenseStatus("valid");
-        console.log("[License] ✓ Permanent license active");
-        return {
-          valid: true,
-          message: "لایسنس فعال",
-          licenseType: "permanent",
-        };
-      }
-
-      if (licenceType === "FullLicenced") {
-        if (!exp) {
-          await updateLicenseStatus("invalid");
-          console.error("[License] ✗ Expiry date missing");
-          return { valid: false, message: "تاریخ انقضا یافت نشد" };
-        }
-
-        const expTimestamp = new Date(exp).getTime();
-        const currentTimestamp = Date.now();
-        if (!Number.isFinite(expTimestamp)) {
-          await updateLicenseStatus("invalid");
-          console.error("[License] ✗ Invalid expiry format");
-          return { valid: false, message: "تاریخ انقضا نامعتبر است" };
-        }
-
-        if (expTimestamp > currentTimestamp) {
-          await updateLicenseLastChecked();
-          await updateLicenseStatus("valid");
-
-          const hoursRemaining = Math.floor(
-            (expTimestamp - currentTimestamp) / (1000 * 60 * 60),
-          );
-          console.log(
-            `[License] ✓ Trial license active (${hoursRemaining}h remaining)`,
-          );
-
-          return {
-            valid: true,
-            message: "دوره آزمایشی فعال",
-            licenseType: "trial",
-            expiry: exp,
-          };
-        }
-
-        await updateLicenseStatus("invalid");
-        console.error("[License] ✗ License expired");
-        return {
-          valid: false,
-          message:
-            "دوره آزمایشی پایان یافته، در صورتی که کاربر این سامانه هستید لطفاً به ادمین اطلاع دهید تا نسبت به فعال‌سازی لایسنس اقدام نماید.",
-        };
-      }
-
-      await updateLicenseStatus("invalid");
-      console.error("[License] ✗ Invalid license type:", licenceType);
-      return { valid: false, message: "نوع لایسنس نامعتبر است" };
-    } catch (error) {
-      console.error("[License] ⚠ Exception:", error);
-      const lastSuccessCheck = licenseCache?.lastSuccessCheck || "";
-      return await handleLicenseServerError(
-        lastSuccessCheck,
-        GRACE_PERIOD_MS,
-        "خطا در بررسی لایسنس",
-      );
-    }
-  }
-
-  // مدیریت خطای سرور لایسنس با Grace Period
-  async function handleLicenseServerError(
-    lastSuccessCheck,
-    graceWindowMs,
-    errorMessage,
-  ) {
-    const now = Date.now();
-    await updateLicenseStatus("error");
-
-    if (lastSuccessCheck) {
-      const lastSuccessDate = new Date(lastSuccessCheck);
-      if (!Number.isNaN(lastSuccessDate.getTime())) {
-        const timeSinceSuccess = now - lastSuccessDate.getTime();
-        if (timeSinceSuccess < graceWindowMs) {
-          const hoursRemaining = Math.floor(
-            (graceWindowMs - timeSinceSuccess) / (1000 * 60 * 60),
-          );
-          console.log(
-            `[License] ⚡ Grace Period active (${hoursRemaining}h remaining)`,
-          );
-          return {
-            valid: true,
-            message: `${errorMessage} (دسترسی موقت: ${hoursRemaining} ساعت)`,
-            gracePeriod: true,
-          };
-        }
-      }
-    }
-
-    console.warn("[License] ⚡ Fallback: Allowing temporary access");
-    return {
-      valid: true,
-      message: `${errorMessage} (دسترسی موقت)`,
-      fallback: true,
-    };
-  }
-
-  async function updateLicenseStatus(status) {
-    try {
-      await guardedFetch("API/updateLicenseStatus.php", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: status,
-        }),
-      });
-    } catch (error) {
-      console.warn("[License] Could not update status:", error);
-    }
-  }
-
-  async function updateLicenseLastChecked() {
-    try {
-      const response = await guardedFetch("API/updateLicenseLastChecked.php", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          update: true,
-        }),
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        console.log("License last checked date updated", result);
-      }
-    } catch (error) {
-      console.warn("Failed to update license last checked:", error);
-    }
   }
 
   function showLicenseExpiredAlert(message) {

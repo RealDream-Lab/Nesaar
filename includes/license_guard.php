@@ -1,10 +1,7 @@
 <?php
 /**
- * Global license guard to enforce license validation for every request.
- *
- * This file exposes helper functions for API endpoints and page controllers
- * to ensure no content is served when the license is invalid or the
- * verification cannot be performed within the defined grace period.
+ * Offline Ed25519 license verification for the Nesaar application.
+ * The signing private key must never be present on the customer server.
  */
 
 declare(strict_types=1);
@@ -13,392 +10,163 @@ require_once __DIR__ . '/../API/db_init.php';
 require_once __DIR__ . '/rate_limit.php';
 require_once __DIR__ . '/audit_log.php';
 
-const LICENSE_WEBHOOK_URL              = 'https://wfa.pnubijar.ac.ir/webhook/LC';
-const LICENSE_GRACE_PERIOD_SECONDS     = 24 * 60 * 60; // 24 hours from last success
-const LICENSE_REVALIDATE_TRIAL_SECONDS = 15 * 60; // revalidate trials at least every 15 minutes
-const LICENSE_REVALIDATE_DAY_SECONDS   = 24 * 60 * 60; // for permanent licenses revalidate daily
-
-/**
- * Enforce license validity for API endpoints. Terminates the request with a
- * 403 JSON response when the license is not valid.
- */
 function license_guard_enforce_api(): array
 {
     $result = license_guard_validate();
-
     if ($result['valid'] === true) {
         return $result;
+    }
+
+    $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (($result['setupMode'] ?? false) === true || ($result['needsActivation'] ?? false) === true) {
+        if (in_array($script, ['getConfig.php', 'updateConfig.php'], true)) {
+            return $result;
+        }
     }
 
     license_guard_respond_forbidden($result['message'] ?? 'License validation failed');
     return $result;
 }
 
-/**
- * Validates the license and returns the status details.
- *
- * @return array{
- *     valid: bool,
- *     message: string,
- *     licenceType?: string|null,
- *     usedCache?: bool,
- *     graceUntil?: string|null
- * }
- */
+/** Validate the locally stored signed license. No network requests are made. */
 function license_guard_validate(bool $forceRefresh = false): array
 {
     global $pdo;
 
     if (!($pdo instanceof PDO)) {
-        return [
-            'valid' => false,
-            'message' => 'Database connection not available'
-        ];
+        return ['valid' => false, 'message' => 'ارتباط با پایگاه داده برقرار نیست.'];
     }
 
-    // Check if system is initialized
-    $stmt = $pdo->prepare("SELECT ConfigValue FROM Config WHERE ConfigName = 'IsInit'");
-    $stmt->execute();
-    $row    = $stmt->fetch(PDO::FETCH_ASSOC);
-    $isInit = $row ? $row['ConfigValue'] : 'NO';
-
-    // If not initialized, allow access (setup mode)
-    if ($isInit !== 'YES') {
-        return [
-            'valid' => true,
-            'message' => 'System in setup mode',
-            'setupMode' => true
-        ];
-    }
-
-    $config    = license_guard_fetch_config($pdo);
-    $now       = new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran'));
-    $nowString = $now->format('Y-m-d H:i:s');
-
-    $lastStatus     = $config['LicenseLastStatus'] ?? null;
-    $lastSuccessRaw = $config['LicenseLastSuccess'] ?? $config['LicenseLastSuccessCheck'] ?? null;
-    $lastSuccess    = license_guard_parse_datetime($lastSuccessRaw, $now->getTimezone());
-    $lastChecked    = license_guard_parse_datetime($config['LicenseLastChecked'] ?? null, $now->getTimezone());
-    $currentType    = $config['LicenseCurrentType'] ?? null;
-
-    // Remove legacy expiry entry if it still exists.
-    license_guard_upsert_config($pdo, 'LicenseExpiry', null);
-
-    // If we have a recent successful check, respect it according to cache rules.
-    // این قبل از rate limiting چک می‌شود تا کاربران عادی محدود نشوند
-    if (!$forceRefresh && $lastStatus === 'valid') {
-        $isPermanent      = ($currentType === 'permanent');
-        $revalidateWindow = $isPermanent
-            ? LICENSE_REVALIDATE_DAY_SECONDS
-            : LICENSE_REVALIDATE_TRIAL_SECONDS;
-
-        if ($lastChecked instanceof DateTimeImmutable) {
-            $age = $now->getTimestamp() - $lastChecked->getTimestamp();
-            if ($age <= $revalidateWindow) {
-                // No need to update LicenseLastChecked - just return cached result
-                return [
-                    'valid' => true,
-                    'message' => $isPermanent
-                        ? 'Permanent license is valid (cached)'
-                        : 'Trial license is valid (cached)',
-                    'licenceType' => $currentType ?? 'trial',
-                    'usedCache' => true
-                ];
-            }
-        }
-    }
-
-    // Rate limiting: فقط برای درخواست‌های جدید (غیر cache شده)
-    // 100 درخواست در هر 60 ثانیه از هر IP
-    if (rate_limit_check($pdo, 'license_validation', 100, 60)) {
-        return [
-            'valid' => false,
-            'message' => 'تعداد درخواست‌های بررسی لایسنس بیش از حد مجاز است'
-        ];
-    }
-
-    // Grace period when remote checks fail but we had success within the last 24 hours
-    if (!$forceRefresh && $lastSuccess instanceof DateTimeImmutable) {
-        $secondsSinceSuccess = $now->getTimestamp() - $lastSuccess->getTimestamp();
-        if ($secondsSinceSuccess <= LICENSE_GRACE_PERIOD_SECONDS) {
-            // Only allow grace if prior status was valid or error (not explicit invalid)
-            if ($lastStatus === 'valid' || $lastStatus === 'error') {
-                $graceUntil = $lastSuccess->modify('+' . LICENSE_GRACE_PERIOD_SECONDS . ' seconds');
-                license_guard_upsert_config($pdo, 'LicenseLastChecked', $nowString);
-                return [
-                    'valid' => true,
-                    'message' => 'Grace period is active based on last successful validation',
-                    'licenceType' => $currentType ?? 'trial',
-                    'usedCache' => true,
-                    'graceUntil' => $graceUntil->format('Y-m-d H:i:s')
-                ];
-            }
-        }
-    }
-
-    // Perform fresh validation
-    license_guard_upsert_config($pdo, 'LicenseLastChecked', $nowString);
-
-    $token = $config['LicenseToken'] ?? null;
-    if (!$token) {
-        license_guard_upsert_config($pdo, 'LicenseLastStatus', 'invalid');
-        return [
-            'valid' => false,
-            'message' => 'License token is missing'
-        ];
-    }
-
-    $webhookData = license_guard_call_webhook($token);
-
-    if (!$webhookData['success']) {
-        // Remote error: record status and fall back to grace (if any)
-        license_guard_upsert_config($pdo, 'LicenseLastStatus', 'error');
-
-        if ($lastSuccess instanceof DateTimeImmutable) {
-            $secondsSinceSuccess = $now->getTimestamp() - $lastSuccess->getTimestamp();
-            if ($secondsSinceSuccess <= LICENSE_GRACE_PERIOD_SECONDS) {
-                $graceUntil = $lastSuccess->modify('+' . LICENSE_GRACE_PERIOD_SECONDS . ' seconds');
-                return [
-                    'valid' => true,
-                    'message' => 'Grace period is active (webhook unavailable)',
-                    'licenceType' => $currentType ?? 'trial',
-                    'usedCache' => true,
-                    'graceUntil' => $graceUntil->format('Y-m-d H:i:s')
-                ];
-            }
+    try {
+        $isInitStmt = $pdo->query("SELECT ConfigValue FROM Config WHERE ConfigName = 'IsInit' LIMIT 1");
+        $isInit = (string)($isInitStmt->fetchColumn() ?: 'NO');
+        if ($isInit !== 'YES') {
+            return ['valid' => false, 'setupMode' => true, 'message' => 'راه‌اندازی اولیه انجام نشده است.'];
         }
 
-        return [
-            'valid' => false,
-            'message' => $webhookData['message']
-        ];
-    }
+        $stmt = $pdo->query('SELECT LicenseCode FROM LicenseActivation WHERE ID = 1 LIMIT 1');
+        $code = $stmt->fetchColumn();
+        if (!is_string($code) || trim($code) === '') {
+            return ['valid' => false, 'setupMode' => true, 'message' => 'لایسنس هنوز فعال نشده است.'];
+        }
 
-    $licenceType  = $webhookData['licenceType'];
-    $expiryString = $webhookData['expiry'];
-
-    if ($licenceType === 'permanent') {
-        license_guard_upsert_config($pdo, 'LicenseLastStatus', 'valid');
-        license_guard_upsert_config($pdo, 'LicenseLastSuccess', $nowString);
-        license_guard_upsert_config($pdo, 'LicenseCurrentType', 'permanent');
-
-        // Audit log
-        audit_log_license($pdo, 'webhook_check', 'valid', [
-            'license_type' => 'permanent',
-            'used_cache' => false
-        ]);
-
-        return [
-            'valid' => true,
-            'message' => 'Permanent license validated successfully',
-            'licenceType' => 'permanent',
-            'usedCache' => false
-        ];
-    }
-
-    if ($licenceType === 'trial' && $expiryString) {
-        $expiryDate = license_guard_parse_datetime($expiryString, $now->getTimezone());
-        if (!$expiryDate || $expiryDate <= $now) {
-            license_guard_upsert_config($pdo, 'LicenseLastStatus', 'invalid');
-            license_guard_upsert_config($pdo, 'LicenseCurrentType', 'trial');
-
-            // Audit log
-            audit_log_license($pdo, 'webhook_check', 'expired', [
-                'license_type' => 'trial',
-                'expiry' => $expiryString
-            ]);
-
+        $claims = license_guard_verify_code($code);
+        $expiresAt = $claims['expiresAt'];
+        if ($expiresAt !== null && new DateTimeImmutable($expiresAt) <= new DateTimeImmutable('now', new DateTimeZone('UTC'))) {
             return [
                 'valid' => false,
-                'message' => 'دوره آزمایشی پایان یافته، در صورتی که کاربر این سامانه هستید لطفاً به ادمین اطلاع دهید تا نسبت به فعال‌سازی لایسنس اقدام نماید.'
+                'needsActivation' => true,
+                'message' => 'اعتبار لایسنس یک‌ساله به پایان رسیده است. برای ادامه، کد تمدید را وارد کنید.',
+                'licenceType' => $claims['type'],
+                'expiresAt' => $expiresAt,
             ];
         }
 
-        license_guard_upsert_config($pdo, 'LicenseLastStatus', 'valid');
-        license_guard_upsert_config($pdo, 'LicenseLastSuccess', $nowString);
-        license_guard_upsert_config($pdo, 'LicenseCurrentType', 'trial');
-
-        // Audit log
-        audit_log_license($pdo, 'webhook_check', 'valid', [
-            'license_type' => 'trial',
-            'expiry' => $expiryString,
-            'used_cache' => false
-        ]);
-
         return [
             'valid' => true,
-            'message' => 'Trial license validated successfully',
-            'licenceType' => 'trial',
-            'usedCache' => false
+            'message' => 'لایسنس معتبر است.',
+            'licenceType' => $claims['type'],
+            'centerId' => $claims['centerId'],
+            'centerName' => $claims['centerName'],
+            'expiresAt' => $expiresAt,
         ];
+    } catch (Throwable $e) {
+        error_log('Local license verification failed: ' . $e->getMessage());
+        return ['valid' => false, 'needsActivation' => true, 'message' => 'اعتبار لایسنس تأیید نشد. کد معتبر یا کلید عمومی را بررسی کنید.'];
     }
-
-    license_guard_upsert_config($pdo, 'LicenseLastStatus', 'invalid');
-    license_guard_upsert_config($pdo, 'LicenseCurrentType', null);
-
-    // Audit log
-    audit_log_license($pdo, 'webhook_check', 'invalid', [
-        'reason' => 'Invalid license type received from server'
-    ]);
-
-    return [
-        'valid' => false,
-        'message' => 'Invalid license type received from server'
-    ];
 }
 
-/**
- * Fetches the license-related configuration items in a single query.
- */
-function license_guard_fetch_config(PDO $pdo): array
+/** Verify and return the exact signed payload claims from an NSR1 code. */
+function license_guard_verify_code(string $code): array
 {
-    $keys = [
-        'LicenseLastStatus',
-        'LicenseLastSuccess',
-        'LicenseLastSuccessCheck',
-        'LicenseLastChecked',
-        'LicenseCurrentType',
-        'LicenseToken'
-    ];
-
-    $placeholders = implode(',', array_fill(0, count($keys), '?'));
-    $stmt         = $pdo->prepare("SELECT ConfigName, ConfigValue FROM Config WHERE ConfigName IN ($placeholders)");
-    $stmt->execute($keys);
-
-    $config = [];
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $config[$row['ConfigName']] = $row['ConfigValue'];
+    if (!function_exists('sodium_crypto_sign_verify_detached')) {
+        throw new RuntimeException('PHP Sodium extension is required.');
     }
 
-    return $config;
-}
-
-/**
- * Inserts or updates a configuration value.
- */
-function license_guard_upsert_config(PDO $pdo, string $key, ?string $value): void
-{
-    if ($value === null) {
-        $stmt = $pdo->prepare('DELETE FROM Config WHERE ConfigName = ?');
-        $stmt->execute([$key]);
-        return;
+    $parts = explode('.', trim($code));
+    if (count($parts) !== 3 || $parts[0] !== 'NSR1') {
+        throw new InvalidArgumentException('قالب کد لایسنس معتبر نیست.');
     }
 
-    $stmt = $pdo->prepare('
-        INSERT INTO Config (ConfigName, ConfigValue)
-        VALUES (:name, :value)
-        ON DUPLICATE KEY UPDATE ConfigValue = VALUES(ConfigValue)
-    ');
-    $stmt->execute([
-        'name' => $key,
-        'value' => $value
-    ]);
-}
-
-/**
- * Parse database datetime string safely.
- */
-function license_guard_parse_datetime(?string $value, DateTimeZone $tz): ?DateTimeImmutable
-{
-    if (!$value) {
-        return null;
+    $payloadBytes = license_guard_decode_base64url($parts[1]);
+    $signature = license_guard_decode_base64url($parts[2]);
+    if (strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
+        throw new InvalidArgumentException('امضای کد لایسنس معتبر نیست.');
     }
 
-    $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $value, $tz);
-    if ($dt instanceof DateTimeImmutable) {
-        return $dt;
+    $publicKeyB64 = trim((string)(getenv('LICENSE_PUBLIC_KEY_B64') ?: ''));
+    $publicKey = base64_decode($publicKeyB64, true);
+    if ($publicKey === false || strlen($publicKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+        throw new RuntimeException('کلید عمومی لایسنس در تنظیم LICENSE_PUBLIC_KEY_B64 تعریف نشده یا نامعتبر است.');
     }
-
-    $dtAlt = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $value);
-    return $dtAlt ?: null;
-}
-
-/**
- * Calls the remote license webhook.
- */
-function license_guard_call_webhook(string $token): array
-{
-    // نکته امنیتی: ترجیحاً token باید در header ارسال شود، اما webhook فعلی از query string استفاده می‌کند
-    // TODO: هماهنگی با تیم backend برای تغییر به header-based authentication
-    $url = LICENSE_WEBHOOK_URL . '?LicenseToken=' . urlencode($token);
-
-    $context = stream_context_create([
-        'http' => [
-            'method' => 'GET',
-            'timeout' => 5,
-            'header' => "Accept: application/json\r\n",
-            'ignore_errors' => false
-        ],
-        'ssl' => [
-            'verify_peer' => true,
-            'verify_peer_name' => true,
-            'allow_self_signed' => false
-        ]
-    ]);
-
-    $response = false;
-    $error    = null;
+    if (!sodium_crypto_sign_verify_detached($signature, $payloadBytes, $publicKey)) {
+        throw new InvalidArgumentException('امضای لایسنس معتبر نیست.');
+    }
 
     try {
-        $response = file_get_contents($url, false, $context);
-    } catch (Exception $e) {
-        $error = $e->getMessage();
-        error_log("License webhook call failed: " . $error);
+        $claims = json_decode($payloadBytes, true, 32, JSON_THROW_ON_ERROR);
+    } catch (JsonException $e) {
+        throw new InvalidArgumentException('محتوای امضاشدهٔ لایسنس JSON معتبر نیست.');
+    }
+    if (!is_array($claims)
+        || ($claims['version'] ?? null) !== 1
+        || !is_string($claims['licenseId'] ?? null)
+        || !preg_match('/^[0-9a-f-]{36}$/i', $claims['licenseId'])
+        || !is_int($claims['centerId'] ?? null)
+        || $claims['centerId'] < 1000
+        || $claims['centerId'] > 9999
+        || !is_string($claims['centerName'] ?? null)
+        || trim($claims['centerName']) === ''
+        || !is_string($claims['province'] ?? null)
+        || !in_array($claims['type'] ?? null, ['permanent', 'annual'], true)
+        || !license_guard_is_iso_date($claims['issuedAt'] ?? null)) {
+        throw new InvalidArgumentException('اطلاعات امضاشدهٔ لایسنس ناقص یا نامعتبر است.');
     }
 
-    if ($response === false) {
-        return [
-            'success' => false,
-            'message' => 'Unable to reach license server' . ($error ? ": $error" : '')
-        ];
+    $expiresAt = $claims['expiresAt'] ?? null;
+    if ($claims['type'] === 'permanent') {
+        if ($expiresAt !== null) {
+            throw new InvalidArgumentException('تاریخ انقضای لایسنس دائمی نامعتبر است.');
+        }
+    } elseif (!license_guard_is_iso_date($expiresAt) || new DateTimeImmutable($expiresAt) <= new DateTimeImmutable($claims['issuedAt'])) {
+        throw new InvalidArgumentException('تاریخ انقضای لایسنس سالانه نامعتبر است.');
     }
 
-    $decoded = json_decode($response, true);
-    if (!is_array($decoded)) {
-        return [
-            'success' => false,
-            'message' => 'Invalid response from license server'
-        ];
+    if (new DateTimeImmutable($claims['issuedAt']) > new DateTimeImmutable('now', new DateTimeZone('UTC'))->modify('+5 minutes')) {
+        throw new InvalidArgumentException('تاریخ صدور لایسنس در آینده است.');
     }
 
-    $licenceType = $decoded['LicenceType'] ?? '';
-    $expiry      = $decoded['Exp'] ?? null;
-
-    if ($licenceType === 'Licenced') {
-        return [
-            'success' => true,
-            'licenceType' => 'permanent',
-            'expiry' => null
-        ];
-    }
-
-    if ($licenceType === 'FullLicenced') {
-        return [
-            'success' => true,
-            'licenceType' => 'trial',
-            'expiry' => $expiry
-        ];
-    }
-
-    return [
-        'success' => false,
-        'message' => 'License server returned an unexpected type'
-    ];
+    return $claims;
 }
 
-/**
- * Request automatic trial license from server
- */
-/**
- * Sends a JSON 403 response and terminates execution.
- */
+function license_guard_decode_base64url(string $value): string
+{
+    if ($value === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $value)) {
+        throw new InvalidArgumentException('دادهٔ کد لایسنس معتبر نیست.');
+    }
+    $decoded = base64_decode(strtr($value, '-_', '+/') . str_repeat('=', (4 - strlen($value) % 4) % 4), true);
+    if ($decoded === false || rtrim(strtr(base64_encode($decoded), '+/', '-_'), '=') !== $value) {
+        throw new InvalidArgumentException('دادهٔ کد لایسنس قابل خواندن نیست.');
+    }
+    return $decoded;
+}
+
+function license_guard_is_iso_date(mixed $value): bool
+{
+    if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/', $value)) {
+        return false;
+    }
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s.v\Z', $value, new DateTimeZone('UTC'));
+    return $date instanceof DateTimeImmutable && $date->format('Y-m-d\TH:i:s.v\Z') === $value;
+}
+
 function license_guard_respond_forbidden(string $message): void
 {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'error' => 'license_forbidden',
-        'message' => $message
+        'message' => $message,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

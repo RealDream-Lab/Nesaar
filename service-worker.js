@@ -1,5 +1,5 @@
-const CACHE_NAME = "exam-seat-v1.6.5";
-const VERSION = "1.6.5";
+const CACHE_NAME = "exam-seat-v1.6.6";
+const VERSION = "1.6.6";
 const urlsToCache = [
   "/",
   "/index.php",
@@ -88,7 +88,7 @@ self.addEventListener("activate", (event) => {
               type: "sw-update",
               version: CACHE_NAME,
               tagVersion: `نسخه ${VERSION}`,
-              changes: ["بهبود عملکرد و رفع اشکالات جزئی."],
+              changes: ["جایگزینی بررسی وب‌هوک با لایسنس آفلاین امضاشده."],
             });
           });
         });

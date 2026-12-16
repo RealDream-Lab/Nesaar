@@ -10,7 +10,8 @@ require_once __DIR__ . '/../includes/recipient_session.php';
 require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/login_guard.php';
 require_once __DIR__ . '/../includes/captcha_math.php';
-require_once 'db_init.php';
+require_once __DIR__ . '/db_init.php';
+$pdo = $GLOBALS['pdo'];
 
 try {
     csrf_enforce();
@@ -31,7 +32,7 @@ if (!is_array($payload)) {
 }
 
 $username      = trim((string)($payload['username'] ?? ''));
-$password      = trim((string)($payload['password'] ?? ''));
+$password      = (string)($payload['password'] ?? '');
 $captchaToken  = trim((string)($payload['captchaToken'] ?? ''));
 $captchaAnswer = trim((string)($payload['captchaAnswer'] ?? ''));
 if ($username === '' || $password === '') {
@@ -71,33 +72,25 @@ if ($captchaRequired) {
     }
 }
 
-$configStmt = $pdo->prepare("SELECT ConfigName, ConfigValue FROM Config WHERE ConfigName IN ('SaadCode','LicenseToken','AdminNickName','BossNickName','HeadOfEDU','Chairman')");
+$configStmt = $pdo->prepare("SELECT ConfigName, ConfigValue FROM Config WHERE ConfigName IN ('SaadCode','AdminPasswordHash','RecipientPassword','AdminNickName','BossNickName','HeadOfEDU','Chairman')");
 $configStmt->execute();
 $config = [];
 while ($row = $configStmt->fetch(PDO::FETCH_ASSOC)) {
     $config[$row['ConfigName']] = $row['ConfigValue'];
 }
 
-$saadCode     = trim((string)($config['SaadCode'] ?? ''));
-$licenseToken = trim((string)($config['LicenseToken'] ?? ''));
+$saadCode = trim((string)($config['SaadCode'] ?? ''));
+$adminPasswordHash = trim((string)($config['AdminPasswordHash'] ?? ''));
+$recipientPassword = (string)($config['RecipientPassword'] ?? '');
 
-if ($saadCode === '' || $licenseToken === '') {
+if ($saadCode === '' || $adminPasswordHash === '') {
     http_response_code(409);
     echo json_encode(['success' => false, 'error' => 'سیستم هنوز راه‌اندازی نشده است']);
     exit;
 }
 
 $expectedUsername = 'admin' . $saadCode;
-$expectedPassword = strrev($licenseToken);
-
 $recipientUsername = 'Recipient';
-$chars             = preg_split('//u', $expectedPassword, -1, PREG_SPLIT_NO_EMPTY);
-$recipientPassword = '';
-foreach ($chars as $index => $ch) {
-    if ($index % 2 === 0) {
-        $recipientPassword .= $ch;
-    }
-}
 
 $normalizedAdmin     = mb_strtolower($expectedUsername, 'UTF-8');
 $normalizedRecipient = mb_strtolower($recipientUsername, 'UTF-8');
@@ -119,11 +112,13 @@ if (!$isAdminAttempt && !$isRecipientAttempt) {
     exit;
 }
 
-$expectedPasswordForAttempt = $isAdminAttempt ? $expectedPassword : $recipientPassword;
-$auditKey                   = $isAdminAttempt ? 'admin_login' : 'recipient_login';
-$canonicalUsername          = $isAdminAttempt ? $expectedUsername : $recipientUsername;
+$auditKey          = $isAdminAttempt ? 'admin_login' : 'recipient_login';
+$canonicalUsername = $isAdminAttempt ? $expectedUsername : $recipientUsername;
+$passwordMatches = $isAdminAttempt
+    ? password_verify($password, $adminPasswordHash)
+    : ($recipientPassword !== '' && hash_equals($recipientPassword, $password));
 
-if (!hash_equals($expectedPasswordForAttempt, $password)) {
+if (!$passwordMatches) {
     audit_log_auth($pdo, $auditKey, false, $username);
     login_guard_record_failure_for($pdo, $loginIdentifiers);
     $state    = login_guard_collect($pdo, $loginIdentifiers);

@@ -22,7 +22,7 @@ try {
 }
 
 $licenseStatus = license_guard_validate();
-if ($licenseStatus['valid'] !== true) {
+if ($licenseStatus['valid'] !== true && empty($licenseStatus['setupMode']) && empty($licenseStatus['needsActivation'])) {
   http_response_code(403);
   header('Content-Type: text/html; charset=utf-8');
   $message = htmlspecialchars($licenseStatus['message'] ?? 'دسترسی به سامانه به دلیل مشکل لایسنس ممنوع است.', ENT_QUOTES, 'UTF-8');

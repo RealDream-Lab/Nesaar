@@ -1,169 +1,39 @@
-# معماری امنیت لایسنس نِسار
+# سامانهٔ لایسنس آفلاین نسار
 
-> نسخه ۱.۰ – به‌روزرسانی ۲۵ آبان ۱۴۰۴
+## خلاصه
 
-این سند جایگزین سه فایل قبلی (`LICENSE_CHECK_DOCUMENTATION`, `LICENSE_CACHE_GRACE_PERIOD`, `LICENSE_SMART_CHECK_DOCUMENTATION`) است و تمامی منطق‌های لایسنس را در یک مرجع یکپارچه توضیح می‌دهد.
+نسار دیگر برای صدور، فعال‌سازی یا بررسی لایسنس به webhook خارجی متصل نمی‌شود. ابزار مستقل `license-issuer/` کدهای `NSR1` را با امضای Ed25519 صادر می‌کند؛ PHP با Sodium و کلید عمومی، امضا را در همان سرور نصب بررسی می‌کند.
 
----
+هر کد به `CenterID`، نام رسمی مرکز، شناسهٔ لایسنس و نوع آن متصل است. نوع‌ها:
 
-## ۱. نمای کلی
+- `permanent`: دائمی و بدون تاریخ انقضا.
+- `annual`: یک سال از زمان صدور اعتبار دارد؛ نصب دوباره تاریخ را تمدید نمی‌کند.
 
-سیستم لایسنس سه هدف را هم‌زمان دنبال می‌کند:
+همان کد می‌تواند روی چند نصب استفاده شود. نصب یک‌باره یا ابطال از راه دور وجود ندارد.
 
-1. **اطمینان از قانونی بودن دسترسی** با بررسی مستقیم webhook.
-2. **پایداری در زمان قطعی یا تاخیر شبکه** با کش، Grace Period و fallback کنترل‌شده.
-3. **کاهش بار روی سرور لایسنس** با فرکانس هوشمند و ثبت آخرین وضعیت معتبر.
+## مسیر فعال‌سازی
 
-ملزومات اصلی:
+1. مدیر با پنل/CLI محلی، مرکز چهاره‌رقمی و نوع لایسنس را انتخاب و کد صادر می‌کند.
+2. خریدار کد را در پنجرهٔ راه‌اندازی نسار وارد می‌کند.
+3. `API/updateConfig.php` امضا، قالب، ادعاها و تاریخ انقضا را بررسی می‌کند.
+4. کد و اطلاعات لایسنس در `LicenseActivation` ذخیره و نام مرکز از payload امضاشده تنظیم می‌شود.
+5. `includes/license_guard.php` در درخواست‌ها فقط همان کد ذخیره‌شده را به‌صورت محلی بررسی می‌کند. کد نامعتبر یا منقضی‌شده دسترسی را می‌بندد؛ صفحهٔ ریشه و API تنظیمات فقط برای ورود کد جایگزین باز می‌مانند.
 
-- تمام متدها در `includes/license_guard.php` پیاده‌سازی شده‌اند.
-- داده‌ها در جدول `Config` ذخیره می‌شوند و رویدادها داخل `AuditLogs` ثبت می‌گردند.
-- API های کمکی: `API/getLicenseCache.php`, `API/getLicenseToken.php`, `API/updateLicenseStatus.php`, `API/updateLicenseLastChecked.php`.
+کلید عمومی از `LICENSE_PUBLIC_KEY_B64` خوانده می‌شود. در Docker Compose این مقدار به متغیر محیطی کانتینر PHP تزریق می‌شود. کلید خصوصی فقط باید در دستگاه صادرکننده بماند.
 
----
+## ذخیره‌سازی و ورود
 
-## ۲. داده‌های ذخیره‌شده در Config
+کد کامل در جدول `LicenseActivation` نگهداری می‌شود؛ مقدار آن در `Config.ConfigValue` قرار نمی‌گیرد چون ستون آن کوتاه است.
 
-| کلید                 | نمونه مقدار                   | توضیح                                        |
-| -------------------- | ----------------------------- | -------------------------------------------- |
-| `LicenseToken`       | `abcd1234...`                 | توکن اصلی ارسال‌شده به webhook.              |
-| `LicenseLastChecked` | `2025-11-15 08:32:04`         | آخرین زمان تلاش برای بررسی (موفق یا ناموفق). |
-| `LicenseLastSuccess` | `2025-11-15 08:32:04`         | آخرین زمان بررسی موفق.                       |
-| `LicenseLastStatus`  | `valid` / `invalid` / `error` | خروجی آخرین بررسی.                           |
-| `LicenseCurrentType` | `permanent` / `trial`         | نوع لایسنس فعلی.                             |
-| `InternalAPIToken`   | `SHA-256 hash`                | هش توکن داخلی برای APIهای درون‌سازمانی.      |
+رمز Admin دیگر از LicenseCode یا LicenseToken ساخته نمی‌شود و هش آن با `password_hash` در `Config.AdminPasswordHash` ذخیره می‌شود. رمز Recipient در `Config.RecipientPassword` مستقل است و فقط از مسیر مدیریتی محافظت‌شده قابل دریافت است. هنگام اولین فعال‌سازی نصب قدیمی، رمزهای قبلی از LicenseToken به این ساختار منتقل و مقدار قدیمی حذف می‌شود.
 
-> _یادداشت:_ فیلد قدیمی `LicenseExpiry` حذف شده و مقدار انقضا تنها در کش و لاگ نگه‌داری می‌شود.
+## محدودیت‌های امنیتی
 
----
+- این طراحی از جعل کد معتبر بدون کلید خصوصی جلوگیری می‌کند، اما چون برنامه روی سرور خریدار است، مالک سرور می‌تواند کد PHP را دست‌کاری کند.
+- لایسنس آفلاین قابل ابطال از راه دور نیست. برای تمدید لایسنس سالانه، کد جدید صادر و در همان فرم فعال‌سازی وارد می‌شود.
+- تاریخ انقضا با ساعت سیستم سرور مقایسه می‌شود؛ دست‌کاری ساعت سرور می‌تواند روی اعتبارسنجی اثر بگذارد.
+- کدهای فعلی به شناسهٔ مرکز ۴رقمی نیاز دارند؛ بخش‌های دیگر برنامه از این شناسه برای نام کاربری قدیمی و مسیر تصاویر استفاده می‌کنند.
 
-## ۳. فلو گام‌به‌گام
+## راهنمای استقرار
 
-```
-درخواست جدید
-      ↓
-license_guard_validate()
-      ↓
-1. بررسی وضعیت راه‌اندازی (IsInit)
-2. لود داده‌های Config
-3. اگر بررسی موفق اخیر وجود دارد:
-   • لایسنس دائمی → بازآزمایی هر 24 ساعت
-   • لایسنس آزمایشی → بازآزمایی هر 15 دقیقه
-4. اگر بازآزمایی لازم باشد:
-   • rate_limit_check("license_validation", 100, 60)
-   • تماس با webhook
-   • نوشتن نتیجه + audit_log
-5. اگر webhook در دسترس نبود:
-   • Grace Period 24 ساعته براساس last success
-6. خروجی شامل `valid`, `message`, `usedCache`, `graceUntil`
-```
-
----
-
-## ۴. Grace Period و Fallback
-
-- **مدت:** ۲۴ ساعت بعد از آخرین بررسی موفق.
-- **شرط فعال شدن:** آخرین وضعیت `valid` یا `error` بوده باشد.
-- **رفتار:** در پاسخ API، مقدار `graceUntil` و `usedCache` پر می‌شود تا کلاینت بداند دسترسی موقت است.
-- اگر Grace منقضی شود ولی webhook همچنان در دسترس نباشد، سیستم پیام خطا می‌دهد و دسترسی را می‌بندد.
-
----
-
-## ۵. فرکانس هوشمند
-
-| فاصله تا انقضا       | نوع لایسنس | فرکانس بازآزمایی |
-| -------------------- | ---------- | ---------------- |
-| دائمی یا بدون expiry | permanent  | یک بار در روز    |
-| > 24h                | trial      | یک بار در روز    |
-| 1h < زمان < 24h      | trial      | هر ۱ ساعت        |
-| < 1h                 | trial      | هر ۱ دقیقه       |
-
-- منطق داخل `license_guard_validate` براساس مقدار `LicenseCurrentType` و سن last check پیاده‌سازی شده است.
-- last checked جدید فقط زمانی ذخیره می‌شود که واقعاً تماس بیرونی انجام شود؛ پاسخ cache، شمارنده را تغییر نمی‌دهد.
-
----
-
-## ۶. API ها و نحوه استفاده
-
-| Endpoint                            | متد  | توضیح                                                               | فایل                                     |
-| ----------------------------------- | ---- | ------------------------------------------------------------------- | ---------------------------------------- |
-| `/API/getLicenseCache.php`          | GET  | برگرداندن وضعیت کش شده برای UI                                      | تحت محافظ `license_guard_enforce_api()`  |
-| `/API/getLicenseToken.php`          | GET  | فقط برای فرایندهای داخلی، شامل token                                | محافظت شده با license guard و rate limit |
-| `/API/updateLicenseStatus.php`      | POST | ذخیره نتیجهٔ جدید (برای cron یا سرویس داخلی)                        | الزام `internal_auth_enforce()`          |
-| `/API/updateLicenseLastChecked.php` | POST | ابزاری برای سناریوهای legacy؛ صرفاً timestamp را به‌روزرسانی می‌کند | در حال تبدیل به حالت فقط داخلی           |
-
-نمونه درخواست داخلی:
-
-```bash
-curl -X POST https://example.com/API/updateLicenseStatus.php \
-  -H "Content-Type: application/json" \
-  -H "X-Internal-Token: <token>" \
-  -d '{"status":"valid","expiry":null}'
-```
-
----
-
-## ۷. سناریوهای عملیات
-
-1. **حالت عادی**
-   - webhook قابل دسترس است → `valid=true`, `usedCache=false`.
-2. **قطع موقت اینترنت (< 24h)**
-   - `valid=true`, `usedCache=true`, `graceUntil` نمایش داده می‌شود.
-3. **لایسنس آزمایشی منقضی**
-   - webhook پاسخ `trial` با تاریخ گذشته می‌دهد → `valid=false` با پیام فارسی و لاگ `audit_log_license(... 'expired')`.
-4. **حملات flood**
-   - بیش از ۱۰۰ درخواست ظرف ۶۰ ثانیه → پاسخ ۴۲۹ با پیام فارسی و لاگ rate-limit.
-
----
-
-## ۸. تست و دیباگ
-
-### بررسی وضعیت فعلی
-
-```bash
-curl -s https://example.com/API/getLicenseCache.php | jq
-```
-
-### اجبار به حالت Grace
-
-```sql
-UPDATE Config SET ConfigValue = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE ConfigName='LicenseLastSuccess';
-```
-
-### مانیتور لاگ
-
-```sql
-SELECT event_type, description, metadata, created_at
-FROM AuditLogs
-WHERE event_type='license_check'
-ORDER BY id DESC LIMIT 10;
-```
-
----
-
-## ۹. نگهداشت و توصیه‌ها
-
-- بعد از هر deploy، `bash obfuscate.sh` اجرا شود تا آدرس webhook در bundle عمومی قابل خواندن نباشد.
-- فایل `database/internal_api_token.secret` باید مالک `www-data` و دسترسی 600 داشته باشد.
-- در سرورهای پشت reverse-proxy، هدر `X-Forwarded-Proto` و `X-Forwarded-For` باید به‌درستی ست شوند تا `license_guard` بتواند IP واقعی را برای rate-limit استفاده کند.
-- برای مانیتورینگ، حداقل روزی یک بار کوئری زیر اجرا شود:
-  ```sql
-  SELECT identifier, COUNT(*) AS attempts
-  FROM RateLimits
-  WHERE timestamp >= UNIX_TIMESTAMP() - 3600
-  GROUP BY identifier
-  ORDER BY attempts DESC
-  LIMIT 5;
-  ```
-
----
-
-## ۱۰. آینده نزدیک
-
-- **انتقال پارامتر token از query string به Authorization header** (وابسته به تیم webhook).
-- **گزارش مدیریتی** برای نمایش وضعیت Grace و آخرین خطا در داشبورد.
-- **هشدار ایمیلی** در صورت عبور از درصد مشخصی از Grace Period.
-
----
-
-این سند باید پس از هر تغییر در `license_guard.php` یا APIهای مرتبط به‌روزرسانی شود.
+مراحل صدور و تنظیم کلید عمومی را در [`../license-issuer/PHP-INTEGRATION.fa.md`](../license-issuer/PHP-INTEGRATION.fa.md) ببینید.

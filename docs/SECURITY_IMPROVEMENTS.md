@@ -6,29 +6,26 @@
 
 ## 🎯 خلاصه اجرایی
 
-- لایهٔ لایسنس گارد بازنویسی شد (`includes/license_guard.php`) و الان قبل از سرو کردن هر API وضعیت لایسنس را با **کش، Grace Period و ریت‌لیمیت** بررسی می‌کند.
-- تمام درخواست‌های حساس سمت سرور با **CSRF، نشست امن و توابع `guardedFetch`** در `assets/app/app.js` و `dashboard/dashboard.js` محافظت می‌شوند.
-- برای جلوگیری از سوءاستفادهٔ داخلی، **احراز هویت داخلی** (`includes/internal_auth.php`) و **ثبت وقایع** (`includes/audit_log.php`) به‌صورت پیش‌فرض در تمام جریان‌های لایسنس فعال شد.
-- APIها و اسکریپت‌های داشبورد قبل از اجرای عملیات، **Rate Limiting سطح IP** و **بررسی نشست** را فراخوانی می‌کنند؛ بنابراین حملات brute-force و flood کنترل می‌شود.
-
-نتیجه: سطح ریسک بحرانی از «قرمز» به «سبز» منتقل شده و الان پنج لایهٔ دفاعی هم‌زمان فعال است.
+- لایسنس نسار با کدهای آفلاین Ed25519 بررسی می‌شود؛ وب‌هوک، کش و Grace Period دیگر در جریان لایسنس استفاده نمی‌شوند. جزئیات در `docs/LICENSE_SECURITY.md` است.
+- درخواست‌های حساس سمت سرور با **CSRF، نشست امن و توابع `guardedFetch`** محافظت می‌شوند.
+- احراز هویت داخلی و AuditLogs همچنان برای سرویس‌های مرتبط با خودشان استفاده می‌شوند؛ آن‌ها دیگر بخشی از اعتبارسنجی لایسنس نیستند.
+- APIها و اسکریپت‌های داشبورد از Rate Limiting و بررسی نشست استفاده می‌کنند؛ این کنترل‌ها جای بررسی امنیتی کامل را نمی‌گیرند.
 
 ---
 
 ## 🧱 لایه‌های دفاعی
 
-### 1. لایسنس گارد و کش هوشمند
+### 1. لایسنس آفلاین امضاشده
 
-- فایل اصلی: `includes/license_guard.php`
-- هر API حساس ابتدا `license_guard_enforce_api()` را صدا می‌زند (مثلاً `API/getLicenseToken.php`, `API/getLicenseCache.php`, `API/updateLicenseStatus.php`).
-- لایسنس دایمی هر ۲۴ ساعت و لایسنس آزمایشی هر ۱۵ دقیقه بازآزمایی می‌شود. اگر webhook در دسترس نباشد، Grace Period ۲۴ ساعته فعال می‌شود.
-- برای هر بار چک جدید، rate-limit ۱۰۰ درخواست در ۶۰ ثانیه اعمال می‌شود و نتیجه در جدول Config + AuditLogs ذخیره می‌شود.
+- فایل بررسی: `includes/license_guard.php`؛ فعال‌سازی از `API/updateConfig.php` انجام می‌شود.
+- امضای Ed25519 و تاریخ انقضا با PHP Sodium و `LICENSE_PUBLIC_KEY_B64` به‌صورت محلی بررسی می‌شوند؛ هیچ درخواست لایسنسی به وب‌هوک ارسال نمی‌شود.
+- کد در جدول `LicenseActivation` ذخیره می‌شود. فقط مسیر فعال‌سازی و دریافت تنظیمات برای نصب فاقد لایسنس یا لایسنس منقضی باز می‌ماند.
 
 ### 2. احراز هویت داخلی
 
 - فایل: `includes/internal_auth.php`
 - توکن ۶۴ کاراکتری در `Config.InternalAPIToken` نگهداری و نسخهٔ plaintext در `database/internal_api_token.secret` ذخیره می‌شود.
-- API های داخلی (مثل `updateLicenseStatus.php`) فقط وقتی اجرا می‌شوند که:
+- APIهای داخلیِ دارای توکن فقط وقتی اجرا می‌شوند که:
   1. هدر `X-Internal-Token` معتبر باشد، یا
   2. درخواست از `127.0.0.1/::1` بیاید، یا
   3. هدر `X-Internal-Call: true` تنظیم شده باشد.
@@ -43,12 +40,12 @@
 
 - فایل: `includes/rate_limit.php`
 - داده‌ها در جدول `RateLimits` ذخیره می‌شود و هر ساعت رکوردهای منقضی حذف می‌شوند.
-- برای هر کلید (مثلاً `license_validation`, `admin_login`, `api_upload`) می‌توان پنجره، سقف و پیام را تنظیم کرد. پاسخ ۴۲۹ با پیام فارسی و هدر `Retry-After` ارسال می‌شود.
+- برای کلیدهایی مثل `admin_login` و `api_upload` می‌توان پنجره، سقف و پیام را تنظیم کرد. اعتبارسنجی لایسنس محلی است و این rate limit وب‌هوکی برای آن استفاده نمی‌شود.
 
 ### 5. لاگ‌برداری و مانیتورینگ
 
 - فایل: `includes/audit_log.php`
-- همهٔ رخدادها (بررسی لایسنس، تغییر تنظیمات، ورود/خروج، دسترسی API) در جدول `AuditLogs` با متادیتای IP و User-Agent ذخیره می‌شود.
+- رخدادهای فعال‌سازی لایسنس، تغییر تنظیمات، ورود/خروج و دسترسی API در جدول `AuditLogs` با متادیتای مربوط ثبت می‌شوند.
 - توابع کمکی `audit_log_license`, `audit_log_auth`, `audit_log_config`, `audit_log_api` در APIهای جدید استفاده شده‌اند؛ برای پاک‌سازی هم `audit_cleanup($pdo, $keepDays)` داریم.
 
 ---
@@ -57,26 +54,26 @@
 
 | ردیف | تغییر                                                                                 | فایل‌های درگیر                                                       | وضعیت   |
 | ---- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------- |
-| 1    | بازنویسی کامل `license_guard_validate` با کش، Grace و لاگ                             | `includes/license_guard.php`, `includes/audit_log.php`               | ✅ فعال |
-| 2    | فعال‌سازی `internal_auth_enforce()` روی `API/updateLicenseStatus.php` و webhook داخلی | `API/updateLicenseStatus.php`, `includes/internal_auth.php`          | ✅ فعال |
+| 1    | جایگزینی وب‌هوک با بررسی محلی لایسنس Ed25519                                        | `includes/license_guard.php`, `API/updateConfig.php`                 | ✅ فعال |
+| 2    | جداسازی رمزهای ورود از LicenseToken و حفظ رمزهای نصب‌های قبلی هنگام مهاجرت            | `API/adminLogin.php`, `API/getRecipientCredentials.php`              | ✅ فعال |
 | 3    | یکپارچه‌سازی `csrf_meta_tag` و `guardedFetch` در داشبورد                              | `dashboard/index.php`, `dashboard/dashboard.js`, `assets/app/app.js` | ✅ فعال |
-| 4    | افزودن rate-limit با پیام فارسی روی تمام مسیرهای لایسنس                               | `includes/rate_limit.php`, `includes/license_guard.php`              | ✅ فعال |
-| 5    | اضافه شدن بررسی نشست امن پشت پروکسی و پشتیبانی از کوکی ناامن برای محیط dev            | `includes/internal_auth.php`, `includes/session_tokens.php`          | ✅ فعال |
+| 4    | افزودن ساختار ذخیره‌سازی مجزای کدهای امضاشده                                         | `API/db_init.php`, `LicenseActivation`                               | ✅ فعال |
+| 5    | بررسی نشست امن و محافظت از عملیات مدیریتی                                            | `includes/internal_auth.php`, `includes/session_tokens.php`          | ✅ فعال |
 
 ---
 
 ## 🔍 سناریوهای تست پیشنهادی
 
-1. **تست لایسنس در حالت عادی**
-   - اجرای `curl /API/getLicenseCache.php` → پاسخ ۲۰۰ همراه با `usedCache: true/false`.
-2. **شبیه‌سازی قطع وب‌هوک**
-   - تغییر DNS یا خاموش‌کردن اینترنت → انتظار پیام «Grace period is active». مقدار `graceUntil` باید در پاسخ باشد.
-3. **Rate-Limit**
-   - ارسال ۱۱۰ درخواست ظرف ۶۰ ثانیه به `API/getLicenseToken.php` → پاسخ ۴۲۹ با پیام فارسی و هدر `Retry-After`.
+1. **تست امضا و فعال‌سازی**
+   - صدور کد با `license-issuer/cli.js` و واردکردن آن در صفحهٔ فعال‌سازی؛ بررسی مرکز و نوع لایسنس.
+2. **تست کد نامعتبر/منقضی**
+   - تغییر یک نویسه در کد باید باعث رد امضا شود؛ لایسنس سالانهٔ منقضی باید فرم فعال‌سازی مجدد را نشان دهد.
+3. **تست استقلال از وب‌هوک**
+   - قطع دسترسی به سرویس وب‌هوک نباید اعتبارسنجی محلی لایسنس را مختل کند.
 4. **CSRF**
    - ارسال POST بدون هدر `X-CSRF-Token` → پاسخ ۴۰۳ `csrf_validation_failed`.
-5. **احراز هویت داخلی**
-   - فراخوانی `API/updateLicenseStatus.php` از یک IP غیرمجاز بدون هدر → پاسخ ۴۰۳ `forbidden`.
+5. **حفظ ورود پس از مهاجرت**
+   - روی یک کپی آزمایشی از نصب قدیمی، فعال‌سازی لایسنس جدید باید رمزهای Admin و Recipient قبلی را حفظ کند.
 6. **Audit Log**
    - اجرای یکی از سناریو‌های بالا و سپس:
      ```sql
@@ -89,8 +86,8 @@
 
 ## 🧾 فایل‌ها و ماژول‌های مرتبط
 
-- `includes/license_guard.php` – منطق اصلی صدور مجوز + ریت‌لیمیت و Grace
-- `includes/internal_auth.php` – تولید و اعتبارسنجی توکن داخلی
+- `includes/license_guard.php` – بررسی محلی امضای Ed25519 و انقضا
+- `includes/internal_auth.php` – تولید و اعتبارسنجی توکن داخلی برای مسیرهای داخلی مرتبط
 - `includes/csrf_protection.php` – ساخت متاتگ، اعتبارسنجی هدر، helper فرم‌ها
 - `includes/rate_limit.php` – helper عمومی برای شمارش، پاک‌سازی و enforce
 - `includes/audit_log.php` – ثبت وقایع + توابع تخصصی برای license/config/auth/api
@@ -107,7 +104,7 @@
    SELECT event_type, COUNT(*) FROM AuditLogs WHERE created_at >= NOW() - INTERVAL 1 DAY GROUP BY event_type;
    SELECT identifier, COUNT(*) FROM RateLimits WHERE timestamp >= UNIX_TIMESTAMP() - 3600 GROUP BY identifier;
    ```
-4. بررسی دسترسی کرون/وب‌هوک به `API/updateLicenseStatus.php` و اضافه‌کردن هدر `X-Internal-Token`.
+4. تنظیم `LICENSE_PUBLIC_KEY_B64` با کلید عمومی صادرکننده در محیط کانتینر؛ هرگز کلید خصوصی را روی PHP یا Docker image قرار ندهید.
 5. فعال‌سازی HTTPS و اطمینان از قرارگیری سرور پشت Reverse Proxy با هدری که در `includes/session_tokens.php` تنظیم شده است.
 
 ---
@@ -120,4 +117,4 @@
 
 ---
 
-**آخرین به‌روزرسانی:** ۲۵ آبان ۱۴۰۴
+**آخرین به‌روزرسانی:** ۱۶ دسامبر ۲۰۲۶

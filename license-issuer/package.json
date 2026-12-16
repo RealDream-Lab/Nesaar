@@ -1,0 +1,14 @@
+{
+  "name": "nesaar-license-issuer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline Ed25519 license issuer and verifier for Nesaar",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --env-file=.env web.js",
+    "cli": "node cli.js"
+  }
+}

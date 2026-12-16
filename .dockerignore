@@ -22,6 +22,8 @@ database/excel_log.txt
 
 vendor
 node_modules
+license-issuer
+.env
 .git
 .gitignore
 Dockerfile

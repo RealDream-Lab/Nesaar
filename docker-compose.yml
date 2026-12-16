@@ -11,6 +11,7 @@ services:
       DB_NAME: ${DB_NAME:-PnuExamsSeatNumber}
       DB_USER: ${DB_USER:-pnu_user}
       DB_PASS: ${DB_PASS:-change_me}
+      LICENSE_PUBLIC_KEY_B64: ${LICENSE_PUBLIC_KEY_B64:-}
       TZ: ${TZ:-Asia/Tehran}
       SESSION_COOKIE_ALLOW_INSECURE: "1"
     depends_on:
