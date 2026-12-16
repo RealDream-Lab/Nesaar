@@ -95,8 +95,13 @@ try {
         $claims['expiresAt'] === null ? null : (new DateTimeImmutable($claims['expiresAt']))->format('Y-m-d H:i:s'),
     ]);
 
+    $universityName = trim($claims['centerName']);
+    if (!preg_match('/^دانشگاه پیام نور(?:\s|$)/u', $universityName)) {
+        $universityName = 'دانشگاه پیام نور ' . $universityName;
+    }
+
     $configValues = [
-        'University' => $claims['centerName'],
+        'University' => $universityName,
         'SaadCode' => $saadCode,
         'IsInit' => 'YES',
         'AdminPasswordHash' => $adminPasswordHash,
@@ -125,6 +130,7 @@ try {
     echo json_encode([
         'success' => true,
         'centerName' => $claims['centerName'],
+        'universityName' => $universityName,
         'centerId' => $claims['centerId'],
         'type' => $claims['type'],
         'expiresAt' => $claims['expiresAt'],
@@ -132,7 +138,7 @@ try {
         'adminUsername' => 'admin' . $saadCode,
         'message' => $preservedCredentials
             ? 'لایسنس با موفقیت فعال شد. رمزهای ورود قبلی حفظ شدند.'
-            : 'لایسنس فعال شد. نام کاربری مدیریت admin' . $saadCode . ' است؛ رمز Recipient جداگانه و از بخش مربوط در پنل مدیریت قابل دریافت است.',
+            : 'رمز مدیریت همان رمزی است که خودتان وارد کردید. رمز Recipient را می‌توانید از داخل برنامه دریافت کنید.',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (InvalidArgumentException $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();

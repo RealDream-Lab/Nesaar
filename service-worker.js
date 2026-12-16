@@ -1,5 +1,5 @@
-const CACHE_NAME = "exam-seat-v1.6.6";
-const VERSION = "1.6.6";
+const CACHE_NAME = "exam-seat-v1.6.7";
+const VERSION = "1.6.7";
 const urlsToCache = [
   "/",
   "/index.php",
@@ -88,7 +88,7 @@ self.addEventListener("activate", (event) => {
               type: "sw-update",
               version: CACHE_NAME,
               tagVersion: `نسخه ${VERSION}`,
-              changes: ["جایگزینی بررسی وب‌هوک با لایسنس آفلاین امضاشده."],
+              changes: ["شفاف‌سازی رمزهای ورود هنگام فعال‌سازی لایسنس."],
             });
           });
         });

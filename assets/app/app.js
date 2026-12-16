@@ -400,7 +400,7 @@ document.addEventListener("DOMContentLoaded", () => {
           await Swal.fire({
             icon: "success",
             title: "لایسنس فعال شد",
-            html: `<div style="text-align:right;line-height:2">${escapeHtml(result.centerName || "")}${result.centerId ? ` (${escapeHtml(String(result.centerId))})` : ""}<br>${escapeHtml(result.message || "")}${result.adminUsername && !result.preservedCredentials ? `<br>نام کاربری مدیریت: <b dir="ltr">${escapeHtml(result.adminUsername)}</b>` : ""}</div>`,
+            html: `<div style="text-align:right;line-height:2">${escapeHtml(result.universityName || result.centerName || "")}${result.centerId ? ` (${escapeHtml(String(result.centerId))})` : ""}<br>${escapeHtml(result.message || "")}${result.adminUsername && !result.preservedCredentials ? `<br>نام کاربری مدیریت: <b dir="ltr">${escapeHtml(result.adminUsername)}</b>` : ""}</div>`,
             confirmButtonText: "ادامه",
             customClass: { popup: "swal2-rtl swal2-glass" },
           });

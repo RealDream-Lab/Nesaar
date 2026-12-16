@@ -146,6 +146,19 @@ try {
     error_log('License activation table initialization failed: ' . $e->getMessage());
 }
 
+// Normalize city-only university names written by earlier offline-license builds.
+try {
+    $pdo->exec("UPDATE `Config` AS c
+        INNER JOIN `LicenseActivation` AS l ON l.`ID` = 1
+        SET c.`ConfigValue` = CONCAT('دانشگاه پیام نور ', TRIM(l.`CenterName`))
+        WHERE c.`ConfigName` = 'University'
+          AND TRIM(c.`ConfigValue`) = TRIM(l.`CenterName`)
+          AND TRIM(c.`ConfigValue`) <> ''
+          AND c.`ConfigValue` NOT LIKE 'دانشگاه پیام نور%'");
+} catch (\PDOException $e) {
+    error_log('University name normalization failed: ' . $e->getMessage());
+}
+
 // Patch: ensure Proctors table has national_id column for this release
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS `Proctors` (
