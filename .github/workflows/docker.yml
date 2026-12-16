@@ -2,8 +2,10 @@ name: Build and Push Docker image
 
 on:
   push:
+    branches:
+      - master # ساخت خودکار image پس از هر push روی شاخه اصلی
     tags:
-      - "v*" # فقط وقتی تگ جدید (مثل v1.0.0) ساخته بشه
+      - "v*" # انتشار نسخه با تگ‌هایی مثل v1.6.6
   workflow_dispatch:
     inputs:
       tag:
