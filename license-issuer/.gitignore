@@ -5,3 +5,4 @@ keys/*.pem
 licenses.sqlite
 licenses.sqlite-shm
 licenses.sqlite-wal
+.env.example
