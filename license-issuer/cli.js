@@ -405,8 +405,9 @@ async function main() {
   if (command === 'list') {
     const db = openDatabase();
     try {
+      const includeCodes = args.includes('--include-codes');
       const rows = db.prepare(`
-        SELECT license_id, center_id, center_name, province, license_type, issued_at, expires_at, buyer_name, buyer_phone
+        SELECT license_id, center_id, center_name, province, license_type, issued_at, expires_at, buyer_name, buyer_phone${includeCodes ? ', license_code' : ''}
         FROM licenses ORDER BY issued_at DESC
       `).all();
       if (args.includes('--json')) {

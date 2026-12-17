@@ -76,7 +76,7 @@ After initializing the signing keys and local database with `node cli.js init`, 
 npm start
 ```
 
-Open `http://127.0.0.1:8787`. The web panel is bound to localhost only. It supports center search/selection, permanent and annual issuance, signature verification, and viewing the local ledger. Successful issuance details are shown in Persian with Jalali dates, and the ledger is rendered as a Persian/Vazir table. Repeating an issue request for an already licensed center returns the prior code. Stop it with Ctrl+C. See [`WEB_UI_GUIDE.fa.md`](WEB_UI_GUIDE.fa.md) for the Persian step-by-step guide.
+Open `http://127.0.0.1:8787`. The web panel is bound to localhost only. It supports center search/selection, permanent and annual issuance, one-click copying of issued codes, signature verification, and viewing the local ledger. Successful issuance details are shown in Persian with Jalali dates, and the ledger is rendered as a Persian/Vazir table. Repeating an issue request for an already licensed center returns the prior code. Stop it with Ctrl+C. See [`WEB_UI_GUIDE.fa.md`](WEB_UI_GUIDE.fa.md) for the Persian step-by-step guide.
 
 ## License format and security
 

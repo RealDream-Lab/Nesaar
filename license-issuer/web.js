@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 const execFileAsync = promisify(execFile);
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const CLI_FILE = join(ROOT, 'cli.js');
+const UI_SCRIPT_FILE = join(ROOT, 'ui.js');
 const PRIVATE_KEY_FILE = join(ROOT, 'keys', 'private.pem');
 const DB_FILE = join(ROOT, 'licenses.sqlite');
 const FONT_FILES = {
@@ -50,7 +51,7 @@ function setSecurityHeaders(response) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Referrer-Policy', 'no-referrer');
-  response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 }
 
 function page(title, content) {
@@ -63,42 +64,84 @@ function page(title, content) {
   <style>
     @font-face { font-family: Vazir; src: url('/fonts/vazir-regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
     @font-face { font-family: Vazir; src: url('/fonts/vazir-bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
-    :root { color-scheme: light; font-family: Vazir, sans-serif; background: #f3f5f8; color: #172033; }
+    :root { color-scheme: light; font-family: Vazir, sans-serif; background: #f4f6fa; color: #172033; --primary: #2459a6; --border: #dfe5ee; --muted: #647084; }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 28px 16px 48px; }
-    main { max-width: 980px; margin: auto; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-    h1 { font-size: 1.45rem; margin: 0; } h2 { font-size: 1.12rem; margin: 0 0 16px; }
-    p { line-height: 1.8; } .muted { color: #5b6475; font-size: .9rem; }
-    .card { background: white; border: 1px solid #dfe4ec; border-radius: 12px; padding: 20px; margin: 14px 0; box-shadow: 0 3px 14px #13233b0a; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-    label { display: block; font-weight: 600; margin: 12px 0 6px; }
+    body { margin: 0; padding: 36px 18px 56px; }
+    main { max-width: 1060px; margin: auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; padding: 4px 2px; }
+    h1 { font-size: 1.5rem; margin: 0; letter-spacing: -.03em; } h2 { font-size: 1.12rem; margin: 0 0 16px; }
+    p { line-height: 1.8; } .muted { color: var(--muted); font-size: .9rem; }
+    .card { background: white; border: 1px solid var(--border); border-radius: 16px; padding: 22px; margin: 16px 0; box-shadow: 0 5px 20px #13233b08; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+    label { display: block; font-weight: 600; margin: 14px 0 7px; }
     input, select, textarea, button { font: inherit; }
-    input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd3df; border-radius: 8px; background: #fff; }
+    input, select, textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd3df; border-radius: 10px; background: #fff; color: inherit; transition: border-color .15s, box-shadow .15s; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: #6b94ce; box-shadow: 0 0 0 3px #2459a61c; }
     textarea { min-height: 110px; direction: ltr; text-align: left; overflow-wrap: anywhere; }
-    button, .button { display: inline-block; border: 0; border-radius: 8px; padding: 10px 16px; background: #2459a6; color: white; text-decoration: none; cursor: pointer; margin-top: 12px; }
-    button.secondary { background: #566275; } button:hover, .button:hover { filter: brightness(.94); }
-    .inline { display: flex; gap: 8px; align-items: end; } .inline > div { flex: 1; }
-    .notice { padding: 12px 14px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; margin: 12px 0; }
+    button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 10px; padding: 10px 16px; background: var(--primary); color: white; font-weight: 600; text-decoration: none; cursor: pointer; margin-top: 12px; transition: filter .15s, transform .15s; }
+    button.secondary { background: #566275; } button:hover, .button:hover { filter: brightness(.94); } button:active { transform: translateY(1px); }
+    button:focus-visible, a:focus-visible { outline: 3px solid #6b94ce; outline-offset: 3px; }
+    button:disabled { cursor: wait; opacity: .75; }
+    .inline { display: flex; gap: 10px; align-items: end; } .inline > div { flex: 1; min-width: 0; }
+    .inline button { flex-shrink: 0; }
+    .notice { padding: 13px 15px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; margin: 14px 0; }
     .error { background: #fff1f0; border-color: #fecaca; } .success { background: #effaf3; border-color: #bbf7d0; }
-    .license-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 18px; margin: 14px 0 0; font-family: Vazir, sans-serif; }
-    .license-meta div { display: flex; gap: 8px; min-width: 0; padding: 8px 0; border-bottom: 1px solid #dce9df; }
-    .license-meta dt { color: #536174; font-weight: 600; white-space: nowrap; } .license-meta dd { margin: 0; overflow-wrap: anywhere; }
+    .warning { background: #fff9e9; border-color: #f3d48c; }
+    .issue-result { margin: 18px 0 0; }
+    .issue-result h3 { margin: 0 0 12px; font-size: 1.02rem; }
+    .verify-card { scroll-margin-top: 20px; }
+    .verify-card > h2 { margin-bottom: 6px; }
+    .verify-result { margin: 18px 0 0; padding: 18px; }
+    .verify-result-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid #dce9df; }
+    .verify-result-header h3 { margin: 0; font-size: 1.05rem; }
+    .verify-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: #fff; font-size: .84rem; font-weight: 700; }
+    .verify-result.success .verify-badge { color: #14733a; }
+    .verify-result.warning .verify-badge { color: #8a5700; }
+    .verify-result.error .verify-badge { color: #b42318; }
+    .verify-details-group { margin-top: 16px; }
+    .verify-details-group h4 { margin: 0 0 9px; color: #536174; font-size: .88rem; }
+    .license-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 9px; margin: 0; font-family: Vazir, sans-serif; }
+    .license-meta div { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; min-height: 66px; padding: 10px 12px; border: 1px solid #e1e8e2; border-radius: 10px; background: #ffffffb8; }
+    .license-meta dt { color: #536174; font-size: .8rem; font-weight: 600; } .license-meta dd { margin: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+    .license-meta dd[dir="ltr"] { direction: ltr; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; }
+    .verify-error-message { margin: 14px 0 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
     .ledger-scroll { overflow-x: auto; }
     .ledger-table { width: 100%; border-collapse: collapse; font-family: Vazir, sans-serif; }
-    .ledger-table th, .ledger-table td { padding: 10px 9px; text-align: right; vertical-align: top; border-bottom: 1px solid #e4e8ef; }
-    .ledger-table th { color: #46536a; background: #f8fafc; white-space: nowrap; }
-    .ledger-empty { margin: 0; color: #5b6475; font-family: Vazir, sans-serif; }
+    .ledger-table th, .ledger-table td { padding: 11px 10px; text-align: right; vertical-align: top; border-bottom: 1px solid #e4e8ef; }
+    .ledger-table th { color: #46536a; background: #f8fafc; white-space: nowrap; font-weight: 700; }
+    .ledger-table tbody tr[data-ledger-row] { cursor: pointer; }
+    .ledger-table tbody tr[data-ledger-row]:hover, .ledger-table tbody tr[data-ledger-row]:focus { background: #f4f8ff; }
+    .ledger-table tbody tr[data-ledger-row]:focus { outline: 2px solid #6b94ce; outline-offset: -2px; }
+    .ledger-table tbody tr.ledger-details { background: #f8fafc; }
+    .ledger-table tbody tr.ledger-details[hidden] { display: none; }
+    .ledger-details-content { padding: 4px 2px 10px; }
+    .ledger-details-content label { margin-top: 6px; }
+    .ledger-empty { margin: 0; color: var(--muted); font-family: Vazir, sans-serif; }
     .code { direction: ltr; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .results { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    .results th, .results td { border-bottom: 1px solid #e4e8ef; padding: 9px; text-align: right; vertical-align: top; }
-    .results th { background: #f8fafc; }
-    pre { direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; background: #f7f8fa; border-radius: 8px; padding: 14px; }
+    .code-copy { display: flex; align-items: stretch; gap: 10px; margin-top: 8px; }
+    .code-copy textarea { min-width: 0; flex: 1; margin: 0; }
+    .code-copy button { flex-shrink: 0; align-self: flex-start; margin: 0; min-height: 44px; }
+    .code-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .copy-status { min-height: 1.5em; margin: 5px 0 0; color: #14733a; font-size: .85rem; }
+    .copy-status[data-error="true"] { color: #b42318; }
+    .results { width: 100%; border-collapse: collapse; margin-top: 14px; }
+    .results th, .results td { border-bottom: 1px solid #e4e8ef; padding: 10px; text-align: right; vertical-align: middle; }
+    .results th { background: #f8fafc; color: #46536a; }
+    .row-action { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 1px solid #dbe4f0; border-radius: 9px; color: var(--primary); background: white; text-decoration: none; transition: background .15s, border-color .15s; }
+    .row-action:hover { background: #eff6ff; border-color: #bfdbfe; }
+    .row-action svg, .copy-button svg { width: 18px; height: 18px; flex: none; }
+    pre { direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; background: #f7f8fa; border-radius: 10px; padding: 14px; }
     .small { font-size: .82rem; }
-    @media (max-width: 560px) { body { padding: 16px 10px 32px; } .card { padding: 15px; } header { align-items: flex-start; } }
+    @media (max-width: 560px) {
+      body { padding: 20px 12px 36px; } .card { padding: 17px; border-radius: 13px; } header { align-items: flex-start; }
+      .inline { align-items: stretch; flex-direction: column; gap: 0; } .inline button { align-self: flex-start; }
+      .code-copy { flex-direction: column; } .code-copy button { align-self: flex-start; }
+      .ledger-table { min-width: 680px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
   </style>
 </head>
-<body><main>${content}</main></body>
+<body><main>${content}</main><script src="/ui.js" defer></script></body>
 </html>`;
 }
 
@@ -227,21 +270,28 @@ function formatJalaliDate(value) {
 
 function renderVerifyMetadata(output) {
   const values = parseCliDetails(output);
-  const labels = [
-    ['امضا', values['امضا']],
-    ['وضعیت لایسنس', values['وضعیت لایسنس']],
-    ['مرکز', values['مرکز']],
-    ['نوع لایسنس', values['نوع لایسنس']],
-    ['تاریخ صدور', values['تاریخ صدور']],
-    ['تاریخ انقضا', values['تاریخ انقضا']],
-    ['شناسه لایسنس', values['شناسه لایسنس']],
-    ['خریدار', values['خریدار']],
-    ['شماره تماس', values['شماره تماس']],
-    ['دفتر صدورها', values['دفتر صدورها']]
-  ].filter(([, value]) => value);
-  return labels.length
-    ? `<dl class="license-meta">${labels.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`
-    : `<pre>${escapeHtml(output)}</pre>`;
+  const renderGroup = (title, rows) => {
+    const fields = rows.filter(([, value]) => value).map(([label, value]) => {
+      const direction = ['شناسه لایسنس', 'شماره تماس'].includes(label) ? 'ltr' : 'auto';
+      return `<div><dt>${label}</dt><dd dir="${direction}">${escapeHtml(value)}</dd></div>`;
+    });
+    return fields.length ? `<section class="verify-details-group"><h4>${title}</h4><dl class="license-meta">${fields.join('')}</dl></section>` : '';
+  };
+  const details = [
+    renderGroup('مشخصات لایسنس', [
+      ['مرکز', values['مرکز']],
+      ['نوع لایسنس', values['نوع لایسنس']],
+      ['تاریخ صدور', values['تاریخ صدور']],
+      ['تاریخ انقضا', values['تاریخ انقضا']]
+    ]),
+    renderGroup('اطلاعات ثبت', [
+      ['شناسه لایسنس', values['شناسه لایسنس']],
+      ['خریدار', values['خریدار']],
+      ['شماره تماس', values['شماره تماس']],
+      ['دفتر صدورها', values['دفتر صدورها']]
+    ])
+  ].join('');
+  return details || `<p class="verify-error-message" dir="auto">${escapeHtml(output)}</p>`;
 }
 
 function loginPage(message = '', challenge = '') {
@@ -277,16 +327,33 @@ async function dashboardPage(options = {}) {
   const code = options.code || '';
   const existingLicense = Boolean(options.issueResult?.output.includes('وضعیت: قبلاً صادر شده'));
   const issueAlert = options.issueResult
-    ? `<div class="notice ${options.issueResult.ok ? 'success' : 'error'}"><strong>${options.issueResult.ok ? (existingLicense ? 'لایسنس قبلی این مرکز' : 'لایسنس صادر شد') : 'صدور ناموفق بود'}</strong>
-      ${options.issueResult.ok && code ? `<label for="issued-code">کد لایسنس</label><textarea id="issued-code" class="code" readonly>${escapeHtml(code)}</textarea>` : ''}
-      ${options.issueResult.ok ? renderIssueMetadata(options.issueResult.output) : `<pre>${escapeHtml(options.issueResult.output)}</pre>`}</div>`
+    ? `<section class="notice ${options.issueResult.ok ? 'success' : 'error'} issue-result" role="status" aria-live="polite">
+      <h3>${options.issueResult.ok ? (existingLicense ? 'لایسنس معتبر قبلی این مرکز' : 'لایسنس با موفقیت صادر شد') : 'صدور لایسنس ناموفق بود'}</h3>
+      ${options.issueResult.ok && code ? `<label for="issued-code">کد لایسنس</label><div class="code-copy"><textarea id="issued-code" class="code" readonly>${escapeHtml(code)}</textarea><button type="button" class="copy-button" data-copy-target="issued-code" data-copy-status="issued-copy-status" aria-label="کپی کد لایسنس">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>کپی کد</span>
+      </button></div><p id="issued-copy-status" class="copy-status" role="status" aria-live="polite"></p>` : ''}
+      ${options.issueResult.ok ? renderIssueMetadata(options.issueResult.output) : `<pre>${escapeHtml(options.issueResult.output)}</pre>`}
+    </section>`
     : '';
   const verifyAlert = options.verifyResult
-    ? `<div class="notice ${options.verifyResult.ok || options.verifyResult.output.includes('امضا: معتبر') ? 'success' : 'error'}"><strong>${options.verifyResult.ok || options.verifyResult.output.includes('امضا: معتبر') ? 'نتیجهٔ بررسی' : 'کد نامعتبر یا بررسی ناموفق'}</strong>${renderVerifyMetadata(options.verifyResult.output)}</div>`
+    ? (() => {
+      const signatureValid = options.verifyResult.output.includes('امضا: معتبر');
+      const expired = options.verifyResult.output.includes('وضعیت لایسنس: منقضی');
+      const status = parseCliDetails(options.verifyResult.output)['وضعیت لایسنس'];
+      const resultClass = signatureValid ? (expired ? 'warning' : 'success') : 'error';
+      const title = signatureValid
+        ? (expired ? 'امضای کد معتبر است؛ لایسنس منقضی شده' : 'لایسنس معتبر است')
+        : 'اعتبار لایسنس تأیید نشد';
+      const badge = status || (signatureValid ? 'امضا معتبر' : 'بررسی ناموفق');
+      return `<section class="notice verify-result ${resultClass}" role="status" aria-live="polite" aria-labelledby="verify-result-title">
+        <div class="verify-result-header"><h3 id="verify-result-title">${title}</h3><span class="verify-badge">${escapeHtml(badge)}</span></div>
+        ${renderVerifyMetadata(options.verifyResult.output)}
+      </section>`;
+    })()
     : '';
 
   const centerRows = centerResults.length
-    ? `<table class="results"><thead><tr><th>شناسه</th><th>مرکز</th><th>استان</th><th></th></tr></thead><tbody>${centerResults.map((center) => `<tr><td>${escapeHtml(center.id)}</td><td>${escapeHtml(center.name)}</td><td>${escapeHtml(center.province)}</td><td><a href="/?center=${encodeURIComponent(center.id)}">انتخاب</a></td></tr>`).join('')}</tbody></table>`
+    ? `<div class="ledger-scroll"><table class="results"><thead><tr><th>شناسه</th><th>مرکز</th><th>استان</th><th><span class="small">انتخاب</span></th></tr></thead><tbody>${centerResults.map((center) => `<tr><td>${escapeHtml(center.id)}</td><td>${escapeHtml(center.name)}</td><td>${escapeHtml(center.province)}</td><td><a class="row-action" href="/?center=${encodeURIComponent(center.id)}" aria-label="انتخاب مرکز ${escapeHtml(center.name)}" title="انتخاب مرکز"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></a></td></tr>`).join('')}</tbody></table></div>`
     : '';
   const selectedNotice = options.centerId
     ? selectedCenter
@@ -306,20 +373,37 @@ async function dashboardPage(options = {}) {
       <label for="buyer">نام خریدار (اختیاری)</label><input id="buyer" name="buyer" maxlength="120">
       <label for="phone">شمارهٔ تماس (اختیاری)</label><input id="phone" name="phone" maxlength="40" inputmode="tel">
       <button type="submit">صدور لایسنس</button>
-    </form></section>`;
-  const verifyCard = `<section class="card"><h2>راستی‌آزمایی کد</h2>
+    </form>${issueAlert}</section>`;
+  const verifyCard = `<section class="card verify-card" id="verify-section"><h2>راستی‌آزمایی کد</h2>
     <form method="post" action="/verify"><input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">
-      <label for="license">کد کامل لایسنس</label><textarea id="license" name="license" class="code" required maxlength="5000"></textarea>
+      <label for="license">کد کامل لایسنس</label><textarea id="license" name="license" class="code" required maxlength="5000">${escapeHtml(options.verifyCode || '')}</textarea>
+      <p id="verify-fill-status" class="copy-status" role="status" aria-live="polite"></p>
       <button type="submit">بررسی کد</button>
-    </form></section>`;
+    </form>${verifyAlert}</section>`;
 
   let ledgerContent = '<p class="ledger-empty">هنوز لایسنسی صادر نشده است.</p>';
   if (existsSync(DB_FILE)) {
-    const ledgerResult = await runCli('list', '--json');
+    const ledgerResult = await runCli('list', '--json', '--include-codes');
     try {
       const rows = JSON.parse(ledgerResult.output || '[]');
       if (rows.length) {
-        ledgerContent = `<div class="ledger-scroll"><table class="ledger-table"><thead><tr><th>مرکز</th><th>نوع</th><th>تاریخ صدور</th><th>تاریخ انقضا</th><th>خریدار</th><th>شماره تماس</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(`${row.center_name} (${row.center_id}) — ${row.province}`)}</td><td>${row.license_type === 'permanent' ? 'دائمی' : 'یک‌ساله'}</td><td>${escapeHtml(formatJalaliDate(row.issued_at))}</td><td>${escapeHtml(row.expires_at ? formatJalaliDate(row.expires_at) : 'بدون انقضا')}</td><td>${escapeHtml(row.buyer_name || '—')}</td><td>${escapeHtml(row.buyer_phone || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+        ledgerContent = `<p class="muted small">برای دیدن کد لایسنس، ردیف آن را انتخاب کنید.</p><div class="ledger-scroll"><table class="ledger-table"><thead><tr><th>مرکز</th><th>نوع</th><th>تاریخ صدور</th><th>تاریخ انقضا</th><th>خریدار</th><th>شماره تماس</th></tr></thead><tbody>${rows.map((row, index) => {
+          const codeId = `ledger-code-${index}`;
+          const detailId = `ledger-details-${index}`;
+          const centerLabel = `${row.center_name} (${row.center_id})`;
+          return `<tr data-ledger-row tabindex="0" aria-expanded="false" aria-controls="${detailId}" aria-label="نمایش کد لایسنس ${escapeHtml(centerLabel)}"><td>${escapeHtml(centerLabel)} — ${escapeHtml(row.province)}</td><td>${row.license_type === 'permanent' ? 'دائمی' : 'یک‌ساله'}</td><td>${escapeHtml(formatJalaliDate(row.issued_at))}</td><td>${escapeHtml(row.expires_at ? formatJalaliDate(row.expires_at) : 'بدون انقضا')}</td><td>${escapeHtml(row.buyer_name || '—')}</td><td>${escapeHtml(row.buyer_phone || '—')}</td></tr>
+            <tr id="${detailId}" class="ledger-details" hidden><td colspan="6"><div class="ledger-details-content">
+              <label for="${codeId}">کد لایسنس — ${escapeHtml(centerLabel)}</label>
+              <div class="code-copy"><textarea id="${codeId}" class="code" readonly>${escapeHtml(row.license_code)}</textarea></div>
+              <div class="code-actions">
+                <button type="button" class="copy-button" data-copy-target="${codeId}" data-copy-status="ledger-copy-status-${index}" aria-label="کپی کد لایسنس ${escapeHtml(centerLabel)}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>کپی کد</span>
+                </button>
+                <button type="button" class="secondary" data-verify-source="${codeId}" data-verify-target="license" data-status-target="verify-fill-status">انتقال به راستی‌آزمایی</button>
+              </div>
+              <p id="ledger-copy-status-${index}" class="copy-status" role="status" aria-live="polite"></p>
+            </div></td></tr>`;
+        }).join('')}</tbody></table></div>`;
       }
     } catch (error) {
       ledgerContent = '<p class="ledger-empty">خواندن دفتر صدورها با خطا روبه‌رو شد.</p>';
@@ -329,7 +413,7 @@ async function dashboardPage(options = {}) {
   const logoutForm = `<form method="post" action="/logout"><input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}"><button type="submit" class="secondary">خروج</button></form>`;
   return page('پنل', `<header><div><h1>مدیریت محلی لایسنس نسار</h1><div class="muted">پنل فقط روی همین دستگاه فعال است.</div></div>${logoutForm}</header>
     ${options.banner ? `<div class="notice">${escapeHtml(options.banner)}</div>` : ''}
-    ${issueAlert}${verifyAlert}<div class="grid">${searchCard}${issueCard}</div>${verifyCard}${ledgerCard}`);
+    <div class="grid">${searchCard}${issueCard}</div>${verifyCard}${ledgerCard}`);
 }
 
 function createLoginChallenge(request) {
@@ -375,6 +459,11 @@ const server = createServer(async (request, response) => {
       const font = await readFile(FONT_FILES.bold);
       response.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
       return response.end(font);
+    }
+    if (request.method === 'GET' && url.pathname === '/ui.js') {
+      const script = await readFile(UI_SCRIPT_FILE);
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return response.end(script);
     }
     const session = getSession(request);
 
@@ -451,7 +540,7 @@ const server = createServer(async (request, response) => {
         return sendHtml(response, 400, html);
       }
       const result = await runCli('verify', license);
-      const html = await dashboardPage({ csrf: activeSession.csrf, verifyResult: result });
+      const html = await dashboardPage({ csrf: activeSession.csrf, verifyResult: result, verifyCode: license });
       return sendHtml(response, result.ok ? 200 : 400, html);
     }
 
