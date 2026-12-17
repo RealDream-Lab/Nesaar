@@ -3,6 +3,13 @@
  * Each version should have a changes array with the list of changes
  */
 window.CHANGELOG = {
+  "1.6.8": {
+    date: "۱۴۰۵/۰۹/۲۶",
+    changes: [
+      "نمایش فرم تمدید لایسنس پس از انقضا یا نامعتبر شدن کد.",
+      "حفظ دسترسی به فرم فعال‌سازی بدون نمایش اشتباه آن از داده‌های cache شده.",
+    ],
+  },
   "1.6.7": {
     date: "۱۴۰۵/۰۹/۲۵",
     changes: [

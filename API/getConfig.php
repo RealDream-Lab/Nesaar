@@ -4,7 +4,7 @@ require_once __DIR__ . '/db_init.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-license_guard_enforce_api();
+$licenseStatus = license_guard_enforce_api();
 
 try {
     $stmt = $pdo->query("SELECT ConfigName, ConfigValue FROM Config");
@@ -21,6 +21,7 @@ try {
     }
     $activation = $pdo->query('SELECT LicenseType, ExpiresAt FROM LicenseActivation WHERE ID = 1 LIMIT 1')->fetch(PDO::FETCH_ASSOC);
     $config['LicenseActivated'] = $activation ? 'YES' : 'NO';
+    $config['LicenseNeedsActivation'] = !empty($licenseStatus['needsActivation']) ? 'YES' : 'NO';
     $config['LicenseNeedsAdminPassword'] = empty($config['IsInit']) || $config['IsInit'] !== 'YES'
         ? 'YES'
         : ((!$hasAdminPasswordHash && !$hasLegacyAuthToken) ? 'YES' : 'NO');

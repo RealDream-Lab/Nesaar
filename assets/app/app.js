@@ -306,9 +306,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // امنیت: فقط اگر سرور موفق بود (نه از cache) اجازه نمایش modal تنظیمات اولیه بده
-    if ((config.IsInit !== "YES" || config.LicenseActivated !== "YES") && !fromCache) {
+    const needsInitialActivation =
+      config.IsInit !== "YES" || config.LicenseActivated !== "YES";
+    const needsLicenseActivation = config.LicenseNeedsActivation === "YES";
+    if ((needsInitialActivation || needsLicenseActivation) && !fromCache) {
       showInitModal(config);
-    } else if ((config.IsInit !== "YES" || config.LicenseActivated !== "YES") && fromCache) {
+    } else if (needsInitialActivation && fromCache) {
       // از cache اومده و سیستم init نشده - این نباید اتفاق بیفته
       // احتمالا cache قدیمی یا دستکاری شده
       Swal.fire({
@@ -330,7 +333,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function showInitModal(currentConfig) {
     const { value: formValues } = await Swal.fire({
-      title: "تنظیمات اولیه",
+      title: currentConfig?.LicenseNeedsActivation === "YES"
+        ? "فعال‌سازی یا تمدید لایسنس"
+        : "تنظیمات اولیه",
       html: `
         <div style="text-align:right;direction:rtl;line-height:2;max-width:480px;margin:0 auto">
           <p>کد لایسنس را از مدیر سامانه دریافت و اینجا وارد کنید. نام مرکز از اطلاعات امضاشدهٔ کد خوانده می‌شود.</p>
