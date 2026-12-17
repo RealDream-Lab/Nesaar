@@ -54,6 +54,22 @@ BANNER
 read -r -p "برای ادامه نصب و بازنشانی قوانین UFW عبارت YES را وارد کنید: " CONFIRM
 [[ "${CONFIRM}" == "YES" ]] || die "نصب به درخواست کاربر لغو شد."
 
+validate_license_public_key() {
+  local value canonical
+  while true; do
+    read -r -p "کلید عمومی صادرکننده لایسنس (Base64): " value
+    if [[ "$value" =~ ^[A-Za-z0-9+/]{43}=$ ]] \
+      && canonical="$(printf '%s' "$value" | base64 --decode 2>/dev/null | base64 | tr -d '\n')" \
+      && [[ "$canonical" == "$value" ]]; then
+      printf '%s' "$value"
+      return
+    fi
+    warn "کلید باید Base64 معتبرِ ۳۲ بایتی باشد؛ کلید عمومی خام صادرکننده را وارد کنید."
+  done
+}
+
+LICENSE_PUBLIC_KEY_B64="$(validate_license_public_key)"
+
 validate_password() {
   local label="$1" value
   while true; do
@@ -145,6 +161,7 @@ services:
       DB_NAME: PnuExamsSeatNumber
       DB_USER: pnu_user
       DB_PASS: "${PNU_DB_PASSWORD}"
+      LICENSE_PUBLIC_KEY_B64: "${LICENSE_PUBLIC_KEY_B64}"
       TZ: Asia/Tehran
       SESSION_COOKIE_ALLOW_INSECURE: "1"
     depends_on:
