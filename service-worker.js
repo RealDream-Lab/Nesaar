@@ -1,5 +1,5 @@
-const CACHE_NAME = "exam-seat-v1.6.8";
-const VERSION = "1.6.8";
+const CACHE_NAME = "exam-seat-v1.6.9";
+const VERSION = "1.6.9";
 const urlsToCache = [
   "/",
   "/index.php",
@@ -88,7 +88,7 @@ self.addEventListener("activate", (event) => {
               type: "sw-update",
               version: CACHE_NAME,
               tagVersion: `نسخه ${VERSION}`,
-              changes: ["نمایش فرم تمدید لایسنس پس از انقضا."],
+              changes: ["نمایش مستقیم فرم فعال‌سازی لایسنس هنگام نصب اولیه."],
             });
           });
         });

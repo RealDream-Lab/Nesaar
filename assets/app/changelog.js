@@ -3,6 +3,13 @@
  * Each version should have a changes array with the list of changes
  */
 window.CHANGELOG = {
+  "1.6.9": {
+    date: "۱۴۰۵/۰۹/۲۷",
+    changes: [
+      "نمایش فرم فعال‌سازی لایسنس در شروع نصب بدون هشدار راه‌اندازی اولیه.",
+      "تعویق درخواست‌های وابسته به لایسنس تا پایان بررسی تنظیمات اولیه.",
+    ],
+  },
   "1.6.8": {
     date: "۱۴۰۵/۰۹/۲۶",
     changes: [

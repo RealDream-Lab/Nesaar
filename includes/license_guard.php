@@ -24,7 +24,10 @@ function license_guard_enforce_api(): array
         }
     }
 
-    license_guard_respond_forbidden($result['message'] ?? 'License validation failed');
+    license_guard_respond_forbidden(
+        $result['message'] ?? 'License validation failed',
+        !empty($result['setupMode'])
+    );
     return $result;
 }
 
@@ -163,13 +166,14 @@ function license_guard_is_iso_date(mixed $value): bool
     return $date instanceof DateTimeImmutable && $date->format('Y-m-d\TH:i:s.v\Z') === $value;
 }
 
-function license_guard_respond_forbidden(string $message): void
+function license_guard_respond_forbidden(string $message, bool $setupRequired = false): void
 {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'error' => 'license_forbidden',
         'message' => $message,
+        'setupRequired' => $setupRequired,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

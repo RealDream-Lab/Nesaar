@@ -187,6 +187,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let lastStudentId = "";
   let licenseAlertShown = false;
   let lastLicenseAlertMessage = "";
+  let licenseReady = false;
   const COWORKER_SESSION_KEY = "coworkerSession";
   let coworkerSessions = [];
   let coworkerStats = null;
@@ -198,13 +199,20 @@ document.addEventListener("DOMContentLoaded", () => {
   async function handleLicenseGuardResponse(response) {
     if (response.status !== 403) return;
     let message = "دسترسی شما به علت مشکل در لایسنس محدود شده است.";
+    let setupRequired = false;
     try {
       const payload = await response.clone().json();
       if (payload && payload.message) {
         message = payload.message;
       }
+      setupRequired = payload?.setupRequired === true;
     } catch (error) {
       // ignored: fallback message is already defined
+    }
+    if (setupRequired) {
+      const err = new Error("initial_setup_required");
+      err.isSetupRequired = true;
+      throw err;
     }
     showLicenseExpiredAlert(message);
     const err = new Error("license_forbidden");
@@ -298,6 +306,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     appConfig = config;
 
+    // Only call license-protected startup APIs after the server confirms setup.
+    const needsInitialActivation =
+      config.IsInit !== "YES" || config.LicenseActivated !== "YES";
+    const needsLicenseActivation = config.LicenseNeedsActivation === "YES";
+    licenseReady = !needsInitialActivation && !needsLicenseActivation;
+
     const footerText = document.getElementById("footerText");
     if (footerText) {
       footerText.textContent = config.University
@@ -305,10 +319,12 @@ document.addEventListener("DOMContentLoaded", () => {
         : "نسار";
     }
 
+    if (licenseReady) {
+      updateServerClock().then(() => startSecondTicker());
+      startClockRefresh();
+    }
+
     // امنیت: فقط اگر سرور موفق بود (نه از cache) اجازه نمایش modal تنظیمات اولیه بده
-    const needsInitialActivation =
-      config.IsInit !== "YES" || config.LicenseActivated !== "YES";
-    const needsLicenseActivation = config.LicenseNeedsActivation === "YES";
     if ((needsInitialActivation || needsLicenseActivation) && !fromCache) {
       showInitModal(config);
     } else if (needsInitialActivation && fromCache) {
@@ -572,14 +588,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  updateServerClock().then(() => {
-    try {
-      startSecondTicker();
-    } catch (e) {}
-  });
   if (footerClock && footerSpacer)
     footerSpacer.textContent = footerClock.textContent;
-  startClockRefresh();
 
   const copyrightFooter = document.getElementById("copyrightFooter");
   if (copyrightFooter) {
@@ -829,7 +839,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function updateServerClock() {
-    if (!footerClock) return;
+    if (!footerClock || !licenseReady) return;
     try {
       const response = await guardedFetch("API/serverTime.php", {
         cache: "no-store",
@@ -914,7 +924,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopSecondTicker();
-    } else {
+    } else if (licenseReady) {
       updateServerClock().then(() => startSecondTicker());
     }
   });
